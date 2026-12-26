@@ -1,0 +1,339 @@
+import { createRoute } from './route.js'
+import { mumbai } from './mission.js'
+import RAPIER from '@dimforge/rapier3d-compat'
+
+export const step = 1 / 60
+export const gateZ = -5
+export const plate = { x: 0, y: 2.28, z: -15 }
+export const weapons = {
+  carbine: { size: 20, interval: 0.115, reload: 1.68, damage: 2 },
+  pistol: { size: 8, interval: 0.22, reload: 1.25, damage: 1 },
+  shotgun: { size: 4, interval: 0.78, reload: 1.65, damage: 3 },
+}
+const clamp = (v, min, max) => Math.min(max, Math.max(min, v))
+export async function initPhysics() {
+  await RAPIER.init()
+}
+
+function createTrain() {
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 })
+  world.timestep = step
+  function box(x, y, z, w, h, d) {
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(w, h, d).setTranslation(x, y, z),
+    )
+  }
+  box(0, -0.1, -7, 2, 0.1, 12)
+  for (const side of [-1, 1]) box(side * 1.4, 0.5, -7, 0.35, 0.5, 10)
+  const bag = world.createRigidBody(
+    RAPIER.RigidBodyDesc.dynamic()
+      .setTranslation(-0.65, 0.32, -7)
+      .setAngularDamping(3),
+  )
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(0.32, 0.27, 0.2).setFriction(0.18),
+    bag,
+  )
+  return { world, bag }
+}
+
+export function createGame(emit = () => {}, mission = mumbai, saved = null) {
+  const { world, bag } = createTrain()
+  const s = {
+    mission,
+    phase: 'defend',
+    time: mission.seconds,
+    elapsed: 0,
+    wave: 1,
+    kills: 0,
+    hits: 0,
+    fired: 0,
+    player: { x: 0, y: 1.58, z: 0, hp: 100, stamina: 100, invulnerable: 0 },
+    weapon: 'pistol',
+    ammo: { pistol: 8, shotgun: 4 },
+    cooldown: 0,
+    reload: 0,
+    kick: 0,
+    enemies: [],
+    runner: null,
+    safe: false,
+    gate: 0,
+    closing: false,
+    lure: 0,
+    recoil: 0,
+    separation: 0,
+    aiming: 0,
+    lookX: 0,
+    lookY: 0,
+    sway: 0,
+    bag,
+    reason: '',
+  }
+  function spawn(count) {
+    s.enemies = Array.from({ length: count }, (_, i) => ({
+      id: i,
+      x: (i % 2 ? 1 : -1) * (0.34 + (i % 3) * 0.17),
+      z: -6.5 - i * 0.92,
+      speed: i % 3 === 1 ? 1.28 : 0.8,
+      hp: mission.waves[s.wave - 1]?.hp ?? 1,
+      stagger: 0,
+      flash: 0,
+      fall: 0,
+      delay: i * 0.34,
+    }))
+    emit('wave', s.wave)
+  }
+  const route = mission.route
+    ? createRoute(s, emit, hit, end, step, saved)
+    : null
+  if (!route) spawn(mission.waves[0].count)
+  const capacity = () =>
+    s.weapon === 'carbine' ? s.mag : weapons[s.weapon].size
+  function end(reason) {
+    s.reason = reason
+    s.phase = reason ? 'lost' : 'won'
+    emit(s.phase, reason)
+  }
+  function reload() {
+    if (s.phase !== 'defend' || s.reload || s.ammo[s.weapon] === capacity())
+      return
+    s.reload = weapons[s.weapon].reload * (s.loadSpeed || 1)
+    emit('reload')
+  }
+  function hit(e, damage) {
+    e.hp = Math.max(0, e.hp - damage)
+    e.stagger = e.kind === 'boss' ? 0 : e.kind === 'heavy' ? 0.1 : 0.34
+    e.z -= e.kind === 'boss' ? 0 : 0.27
+    if (e.windup > 0 && (e.interrupt = (e.interrupt || 0) + damage) >= 8) {
+      e.windup = e.age = e.interrupt = 0
+      e.stagger = 1.2
+      emit('stunned')
+    }
+    e.flash = 0.12
+    if (!e.hp) {
+      s.kills++
+      if (route) {
+        s.chain++
+        s.lastKill = s.elapsed
+        s.brake = Math.max(0, s.brake - 0.6)
+      }
+    }
+    emit('impact', e.id)
+  }
+  function action(type, target = {}) {
+    if (type === 'choose') return route?.choose(target)
+    if (!['defend', 'rescue'].includes(s.phase)) return
+    if (type === 'brake') return route?.brake()
+    if (type === 'reload') return reload()
+    if (type === 'swap' && s.phase === 'defend') {
+      s.reload = 0
+      s.weapon =
+        s.weapon === 'shotgun' ? (route ? 'carbine' : 'pistol') : 'shotgun'
+      s.cooldown = 0.28
+      emit('swap')
+    }
+    if (type === 'kick' && !s.kick) {
+      s.kick = 1.5
+      for (const e of s.enemies) {
+        if (e.hp && Math.hypot(e.x - s.player.x, e.z - s.player.z) < 2.2) {
+          hit(e, s.phase === 'rescue' ? 0 : 1)
+          e.z -= 1.25
+          if (e.kind === 'boss') e.charge = e.age = e.windup = 0
+        }
+      }
+      emit('kick')
+    }
+    if (type === 'lever' && s.phase === 'rescue') {
+      if (s.gate === 1) {
+        if (!s.safe) return end('The passenger was left behind.')
+        s.phase = 'escape'
+        emit('detach')
+      } else {
+        s.closing = !s.closing
+        emit('lever')
+      }
+    }
+    if (type !== 'fire' || s.cooldown > 0 || s.reload > 0) return
+    const weapon = weapons[s.weapon]
+    if (!s.ammo[s.weapon]) {
+      emit('empty')
+      return reload()
+    }
+    s.ammo[s.weapon]--
+    s.fired++
+    s.cooldown = weapon.interval
+    s.recoil =
+      s.weapon === 'shotgun' ? 0.16 : s.weapon === 'carbine' ? 0.052 : 0.085
+    s.impact = target.point || null
+    emit('shot', s.weapon)
+    if (
+      target.kind === 'relay' &&
+      s.chapter === 1 &&
+      target.id === s.signal &&
+      s.signal < s.wave
+    ) {
+      s.signal++
+      emit('relay')
+    }
+    if (
+      target.kind === 'plate' &&
+      (!route || s.phase === 'rescue') &&
+      s.gate < 0.95
+    ) {
+      s.lure = mission.rescue.ringSeconds
+      emit('clang')
+    }
+    if (target.kind === 'bag')
+      bag.applyImpulse({ x: 0.25, y: 0.09, z: -0.42 }, true)
+    if (target.kind === 'enemy') {
+      const e = s.enemies[target.id]
+      if (e?.hp) {
+        s.hits++
+        const critical = target.head && s.phase === 'defend'
+        const spread = s.weapon === 'shotgun'
+        const power = spread && route ? 7 + 3 * s.heavy : weapon.damage
+        hit(e, s.phase === 'rescue' ? 0 : critical ? power * 2 : power)
+        if (critical) emit('critical')
+        if (spread && route) {
+          for (const other of s.enemies) {
+            if (
+              other !== e &&
+              other.hp &&
+              Math.hypot(other.x - e.x, other.z - e.z) < 2 + s.heavy
+            )
+              hit(other, 3)
+          }
+        }
+      }
+    }
+  }
+  function update(input = {}) {
+    if (s.phase === 'escape') {
+      s.separation += step
+      if (s.separation >= 2) end('')
+      return
+    }
+    if (s.phase === 'choice' || s.phase === 'won' || s.phase === 'lost') return
+    const p = s.player
+    s.elapsed += step
+    const timed = !route || s.phase === 'rescue'
+    if (timed) s.time -= step
+    if (timed && s.time <= 0)
+      return end(
+        'The train reached ' +
+          (s.profile?.station || 'Dadar') +
+          ' before separation.',
+      )
+    for (const k of ['cooldown', 'recoil', 'kick', 'lure'])
+      s[k] = Math.max(0, s[k] - step)
+    p.invulnerable = Math.max(0, p.invulnerable - step)
+    if (s.reload > 0) {
+      s.reload = Math.max(0, s.reload - step)
+      if (!s.reload) s.ammo[s.weapon] = capacity()
+    }
+    const sprint =
+      input.sprint && !input.crouch && (input.x || input.z) && p.stamina > 0
+    p.stamina = clamp(
+      p.stamina + step * (sprint ? -28 : input.sprint ? 0 : 16),
+      0,
+      100,
+    )
+    const pace =
+      (input.crouch ? 1.25 : sprint ? 4 : 2.4) /
+      Math.max(1, Math.hypot(input.x || 0, input.z || 0))
+    const blend = 1 - Math.exp(-step * 16)
+    p.vx = (p.vx || 0) * (1 - blend) + (input.x || 0) * pace * blend
+    p.vz = (p.vz || 0) * (1 - blend) + (input.z || 0) * pace * blend
+    const width = s.roof ? 1.42 : 0.82
+    const px = p.x,
+      pz = p.z
+    p.x = clamp(p.x + p.vx * step, -width, width)
+    // Never let the player walk through a live attacker.
+    let limit = s.roof ? -11 : s.phase === 'rescue' ? -2.8 : -3.55
+    for (const e of s.enemies)
+      if (e.hp && e.z < pz) limit = Math.max(limit, Math.min(pz, e.z + 0.94))
+    p.z = clamp(p.z + p.vz * step, limit, s.roof ? 2.3 : 0.7)
+    const stride = p.stride || 0
+    p.stride = stride + Math.hypot(p.x - px, p.z - pz) * 4.1
+    if (Math.floor(stride / Math.PI) !== Math.floor(p.stride / Math.PI))
+      emit('footstep', s.roof)
+    p.y += ((input.crouch ? 1.08 : 1.58) - p.y) * 0.15
+    s.sway = Math.sin(s.elapsed * 1.15)
+    bag.resetForces(true)
+    bag.addForce({ x: bag.mass() * 5 * s.sway, y: 0, z: 0 }, true)
+    world.step()
+    if (route && s.phase === 'defend') return route.update()
+    if (s.phase === 'defend' && s.enemies.every((e) => !e.hp && e.fall >= 1)) {
+      if (s.wave < mission.waves.length) {
+        s.wave++
+        spawn(mission.waves[s.wave - 1].count)
+      } else {
+        s.phase = 'rescue'
+        s.wave++
+        s.runner = { x: 0, z: -13 }
+        s.weapon = 'pistol'
+        s.reload = s.lure = 0
+        s.ammo.pistol = mission.rescue.rounds
+        spawn(mission.rescue.count)
+      }
+    }
+    for (const e of s.enemies) {
+      e.flash = Math.max(0, e.flash - step)
+      if (!e.hp) {
+        e.fall = Math.min(1, e.fall + step * 2)
+        continue
+      }
+      if (e.delay > 0 && !s.lure) {
+        e.delay -= step
+        continue
+      }
+      if (e.stagger > 0) {
+        e.stagger -= step
+        continue
+      }
+      const retreat = s.lure > 0 && e.z < gateZ && s.gate < 0.95
+      const limit = s.phase === 'rescue' ? gateZ - 0.45 : p.z - 0.74
+      const goal = retreat ? -14 + Math.floor(e.id / 2) * 0.82 : limit
+      const speed = retreat ? 3.4 : e.speed
+      e.z += clamp(goal - e.z, -speed * step, speed * step)
+      if (s.phase === 'rescue') {
+        e.x += ((e.id % 2 ? 1 : -1) * 0.67 - e.x) * 0.08
+      } else if (p.z - e.z < 3) e.x += (p.x - e.x) * 0.04
+      for (const other of s.enemies) {
+        if (other === e || !other.hp || Math.abs(other.x - e.x) > 0.48) continue
+        if (other.z > e.z && other.z - e.z < 0.73) e.z = other.z - 0.73
+      }
+      if (!retreat && e.z >= limit - 0.01 && s.gate < 0.85 && !p.invulnerable) {
+        p.hp -= s.phase === 'rescue' ? 20 : 12
+        p.invulnerable = 1
+        emit('hurt')
+        if (p.hp <= 0) return end('The infected breached your post.')
+      }
+    }
+    if (s.phase === 'rescue') {
+      const r = s.runner
+      if (s.safe || (s.lure > 0 && s.gate < 0.65))
+        r.z = Math.min(-3.65, r.z + step * 2.1)
+      if (!s.safe && r.z > gateZ + 0.35) {
+        s.safe = true
+        emit('safe')
+      }
+      if (s.closing && Math.abs(r.z - gateZ) < 0.36 && s.gate > 0.38) {
+        s.closing = false
+        emit('jam')
+      }
+      s.gate = clamp(
+        s.gate + (s.closing ? step : -step) / mission.rescue.gateSeconds,
+        0,
+        1,
+      )
+      if (s.gate === 1 && !s.safe)
+        return end('Gate sealed too early. Wait for the yellow vest.')
+      if (!s.safe && !s.lure && !s.ammo.pistol)
+        return end(
+          'Out of rounds. Shoot the yellow plate to draw the crowd away.',
+        )
+    }
+  }
+  return { state: s, action, update, dispose: () => world.free() }
+}

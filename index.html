@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#091115" />
+    <link rel="icon" type="image/svg+xml" href="/train.svg" />
+    <title>Dead Local — Mumbai</title>
+  </head>
+  <body>
+    <canvas
+      aria-label="Defend the train. Aim at an infected commuter and tap to fire."
+    ></canvas>
+    <section id="cinema" hidden>
+      <div id="caption" aria-live="polite"></div>
+      <button id="skip">Skip intro ›</button>
+    </section>
+    <main id="screen">
+      <div id="brief">
+        <div class="route">
+          <b>WR</b> <span id="line">MUMBAI · 23:47 → DADAR</span>
+        </div>
+        <h1>DEAD <br />LOCAL</h1>
+        <p id="intro">
+          The last train to Dadar has gone dark.<br />Get across the roof and
+          bring the passengers home.
+        </p>
+        <div id="profile">
+          <label
+            >Call sign<input
+              id="callsign"
+              value="Arjun"
+              maxlength="16"
+              autocomplete="off"
+              spellcheck="false"
+          /></label>
+          <label
+            >Destination<select id="destination">
+              <option>Mumbai · Dadar</option>
+              <option>Delhi · Nizamuddin</option>
+              <option>Kolkata · Howrah</option>
+              <option>Chennai · Central</option>
+              <option>Pune · Junction</option>
+              <option>Bengaluru · Majestic</option>
+              <option>Hyderabad · Deccan</option>
+            </select></label
+          >
+          <label
+            >Quality<select id="quality">
+              <option value="high">High</option>
+              <option value="low">Low</option>
+            </select></label
+          >
+        </div>
+        <div id="result-extra" hidden></div>
+
+        <button id="start" disabled>Loading train…</button>
+        <button hidden id="night">Endless</button>
+        <button hidden id="quick">90s rescue</button>
+        <button hidden id="restart">New campaign</button>
+        <button id="share" hidden>Share result card</button>
+        <div id="gamepad" hidden>
+          RT fire · LT focus · RB brake · LB kick<br />South button to select or
+          use gate · East to duck<br />West to reload · North to swap · Start to
+          pause
+        </div>
+        <div class="help">
+          Hold to fire · Right click to focus · WASD move<br />R reload · Q swap
+          · F kick · B brake · C duck · Space gate<br /><span
+            >Drag the pad to move · Hold a target to fire</span
+          >
+        </div>
+        <button id="hand" type="button" aria-pressed="false">
+          Move pad: left
+        </button>
+      </div>
+    </main>
+    <section hidden id="supply">
+      <div>
+        <small id="stop-label">CHECKPOINT / NEXT STOP</small>
+        <h2 id="next"></h2>
+        <p id="briefing"></p>
+        <h3>Choose one upgrade · +25 HP at each stop</h3>
+        <div id="choices"></div>
+      </div>
+    </section>
+    <div id="hud" hidden>
+      <div class="top">
+        <span id="clock"></span><span id="goal"></span
+        ><button id="pause" aria-label="Pause">Ⅱ</button>
+      </div>
+      <div id="danger"></div>
+      <div id="boss" hidden>
+        <span>The Conductor</span><progress max="110"></progress>
+      </div>
+      <div id="message" role="status" aria-live="polite"></div>
+      <div id="cross" aria-hidden="true"></div>
+      <div class="bottom">
+        <div id="status"></div>
+        <div class="actions">
+          <button data-action="duck" hidden>Duck</button
+          ><button data-action="brake" hidden>Brake</button
+          ><button data-action="kick">Kick</button
+          ><button data-action="swap">Swap</button
+          ><button data-action="reload">Reload</button
+          ><button data-action="lever" hidden>Gate</button>
+        </div>
+      </div>
+      <div id="pad" aria-label="Movement pad">
+        <span aria-hidden="true">✥</span>
+      </div>
+    </div>
+    <button
+      id="sound"
+      type="button"
+      aria-label="Mute sound"
+      aria-pressed="false"
+    >
+      Sound on
+    </button>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

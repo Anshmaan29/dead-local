@@ -1,0 +1,146 @@
+<!doctype html><meta charset="utf-8" /><title>Dead Local frame test</title>
+<style>
+  body {
+    margin: 0;
+    background: #04090e;
+    color: white;
+    font: 16px system-ui;
+  }
+  canvas,
+  iframe {
+    border: none;
+    display: block;
+    width: 100vw;
+    height: 100vh;
+  }
+  output {
+    position: fixed;
+    top: 0;
+    left: 0;
+    background: #050a0ed9;
+    padding: 10px;
+    white-space: pre-line;
+    line-height: 1.5;
+  }
+</style>
+<body>
+  <script>
+    function failure(message) {
+      const out = document.createElement('output')
+      out.textContent = String(message)
+      document.body.append(out)
+    }
+    addEventListener('error', (e) => failure(e.message))
+    addEventListener('unhandledrejection', (e) => failure(e.reason))
+  </script>
+  <script type="module">
+    import { createView } from '../src/graphics/view.js'
+    import { initPhysics, createGame, step } from '../src/core/game.js'
+    import { campaign } from '../src/core/mission.js'
+    const qs = new URLSearchParams(location.search)
+    if (!qs.has('scene')) {
+      const info = document.createElement('output')
+      const frame = document.createElement('iframe')
+      const queue = qs.has('all')
+        ? ['desktop', 'desktop&coach', 'phone&low', 'phone&low&coach']
+        : [qs.toString()]
+      const results = []
+      let scene
+      function next() {
+        scene = queue.shift()
+        const mobile = scene.includes('phone')
+        frame.style.width = (mobile ? 390 : 1280) + 'px'
+        frame.style.height = (mobile ? 844 : 720) + 'px'
+        frame.src = '?scene&' + scene
+      }
+      info.textContent = 'Loading simulation…'
+      document.body.append(frame, info)
+      addEventListener('message', (e) => {
+        if (
+          e.source !== frame.contentWindow ||
+          e.origin !== location.origin ||
+          typeof e.data !== 'string'
+        )
+          return
+        const message =
+          (scene.includes('coach') ? 'Coach' : 'Roof') + ' · ' + e.data
+        info.textContent = [...results, message].join('\n')
+        if (e.data.includes(' FPS')) {
+          results.push(message)
+          if (queue.length) next()
+          else info.textContent += '\nComplete'
+        }
+      })
+      next()
+    } else {
+      parent.postMessage('Starting physics…', location.origin)
+      await initPhysics()
+      parent.postMessage('Starting WebGL…', location.origin)
+      const view = createView(
+        document.body.appendChild(document.createElement('canvas')),
+      )
+      const run = createGame(() => {}, campaign, {
+        chapter: qs.has('coach') ? 6 : 0,
+        mods: [],
+        seed: 0.16,
+      })
+      const s = run.state
+      s.quality = qs.has('low') ? 'low' : 'high'
+      const report = (line) =>
+        parent.postMessage(
+          innerWidth + ' × ' + innerHeight + ' · ' + s.quality + ' · ' + line,
+          location.origin,
+        )
+      let start,
+        last,
+        frames = [],
+        calls = 0,
+        acc = 0
+      report('Warming up…')
+      function loop(t) {
+        start ??= t
+        last ??= t
+        const span = t - start
+        acc += Math.min(0.15, (t - last) / 1000)
+        while (acc >= step) {
+          const e = s.enemies.find((e) => e.hp && e.z > -4)
+          if (e && !s.reload && !s.cooldown) {
+            // Exercise the real raycast cost and keep identical scripted hits across resolutions.
+            const hit = view.aim(0, 0)
+            run.action('fire', { kind: 'enemy', id: e.id, point: hit.point })
+          }
+          run.update({ x: 0.28 * Math.sin(s.elapsed * 2) })
+          acc -= step
+        }
+        view.draw(s)
+        const stats = view.stats()
+        if (span > 3000) {
+          frames.push(t - last)
+          calls += stats.calls
+        }
+        last = t
+        if (span < 11000) {
+          requestAnimationFrame(loop)
+          return
+        }
+        const fps = (1000 * frames.length) / frames.reduce((a, b) => a + b, 0)
+        const p95 = frames.sort((a, b) => a - b)[
+          Math.floor(0.95 * frames.length)
+        ]
+        report(
+          stats.weapon +
+            '\n' +
+            fps.toFixed(1) +
+            ' FPS · p95 ' +
+            p95.toFixed(1) +
+            ' ms\n' +
+            Math.round(calls / frames.length) +
+            ' calls · scale ' +
+            stats.resolution.toFixed(2),
+        )
+        run.dispose()
+      }
+      requestAnimationFrame(loop)
+    }
+  </script>
+</body>
