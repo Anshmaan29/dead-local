@@ -164,7 +164,9 @@ p,
 }
 .help span,
 #hand,
-#pad {
+#pad,
+#fire,
+#sprint {
   display: none;
 }
 #supply {
@@ -655,5 +657,61 @@ button:focus-visible {
   }
   #start {
     margin: 6px 0 0;
+  }
+}
+
+@media (pointer: coarse), (max-width: 700px) {
+  #fire,
+  #sprint {
+    position: absolute;
+    display: grid;
+    place-items: center;
+    touch-action: none;
+    border-radius: 50%;
+    font-weight: 900;
+    pointer-events: auto;
+  }
+  #fire {
+    right: 4vw;
+    bottom: calc(15svh + env(safe-area-inset-bottom));
+    width: 76px;
+    height: 76px;
+    background: #db7137bb;
+    border: 2px solid #ffdda0;
+    font-size: 19px;
+  }
+  #sprint {
+    left: 5vw;
+    bottom: calc(15svh + env(safe-area-inset-bottom));
+    width: 53px;
+    height: 53px;
+    background: #101f27cc;
+  }
+  .pad-right #fire {
+    right: auto;
+    left: 4vw;
+  }
+  .pad-right #sprint {
+    left: auto;
+    right: 5vw;
+  }
+  #fire.pressed,
+  #sprint.pressed {
+    background: #ffbe4c;
+    color: #081116;
+  }
+  #pad {
+    width: clamp(96px, 23vmin, 128px);
+    bottom: calc(3svh + env(safe-area-inset-bottom));
+  }
+  .bottom {
+    bottom: calc(3svh + env(safe-area-inset-bottom));
+  }
+  .actions {
+    max-width: calc(93vw - 112px);
+  }
+  .actions button {
+    min-height: 44px;
+    min-width: 52px;
   }
 }

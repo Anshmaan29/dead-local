@@ -21,6 +21,8 @@ let game,
   last = 0,
   acc = 0
 let assist = false
+let fireTouch = null,
+  sprintTouch = null
 let firing = null,
   aiming = false,
   duck = false
@@ -85,7 +87,8 @@ try {
 } catch {}
 function clearControls() {
   keys.clear()
-  firing = null
+  firing = fireTouch = sprintTouch = null
+  for (const id of ['fire', 'sprint']) $(id).classList.remove('pressed')
   pad.x = pad.z = 0
   aiming = duck = false
 }
@@ -136,7 +139,11 @@ function setAim(x, y) {
   $('cross').style.top = (1 - y) * 50 + '%'
 }
 function pointer(e) {
-  if (mode !== 'play' || (firing !== null && e.pointerId !== firing)) return
+  if (
+    mode !== 'play' ||
+    (e.pointerType === 'mouse' && firing !== null && e.pointerId !== firing)
+  )
+    return
   assist = e.pointerType !== 'mouse'
   setAim((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
 }
@@ -150,6 +157,7 @@ canvas.onpointerdown = (e) => {
   }
   if (e.button !== 0) return
   canvas.setPointerCapture(e.pointerId)
+  if (fireTouch !== null && e.pointerType !== 'mouse') return
   firing = e.pointerId
   act('fire')
 }
@@ -170,12 +178,45 @@ for (const btn of document.querySelectorAll('[data-action]'))
     act(btn.dataset.action)
     btn.blur()
   }
+const fireButton = $('fire')
+fireButton.onpointerdown = (e) => {
+  if (mode !== 'play' || fireTouch !== null) return
+  e.preventDefault()
+  fireTouch = e.pointerId
+  fireButton.setPointerCapture(e.pointerId)
+  fireButton.classList.add('pressed')
+  assist = true
+  act('fire')
+}
+fireButton.onlostpointercapture = (e) => {
+  if (fireTouch === e.pointerId) fireTouch = null
+  fireButton.classList.remove('pressed')
+}
+const sprintButton = $('sprint')
+sprintButton.onpointerdown = (e) => {
+  if (mode !== 'play' || sprintTouch !== null) return
+  e.preventDefault()
+  sprintTouch = e.pointerId
+  sprintButton.setPointerCapture(e.pointerId)
+  sprintButton.classList.add('pressed')
+}
+sprintButton.onlostpointercapture = (e) => {
+  if (sprintTouch === e.pointerId) sprintTouch = null
+  sprintButton.classList.remove('pressed')
+}
 const stick = $('pad')
 function moveStick(e) {
   if (!stick.hasPointerCapture(e.pointerId)) return
   const r = stick.getBoundingClientRect()
   pad.x = Math.max(-1, Math.min(1, (2 * (e.clientX - r.left)) / r.width - 1))
   pad.z = Math.max(-1, Math.min(1, (2 * (e.clientY - r.top)) / r.height - 1))
+  const length = Math.hypot(pad.x, pad.z)
+  if (length < 0.12) pad.x = pad.z = 0
+  else if (length > 1) {
+    pad.x /= length
+    pad.z /= length
+  }
+  stick.firstElementChild.style.transform = `translate(${pad.x * 22}px, ${pad.z * 22}px)`
 }
 stick.onpointerdown = (e) => {
   stick.setPointerCapture(e.pointerId)
@@ -184,6 +225,7 @@ stick.onpointerdown = (e) => {
 stick.onpointermove = moveStick
 stick.onlostpointercapture = () => {
   pad.x = pad.z = 0
+  stick.firstElementChild.style.transform = ''
 }
 addEventListener('keydown', (e) => {
   if (mode === 'intro' && ['Escape', 'Space', 'Enter'].includes(e.code)) {
@@ -458,7 +500,7 @@ function loop(now) {
     s.lookX = s.lookX * 0.92 - aim.x * 0.00672
     s.lookY = s.lookY * 0.92 + aim.y * 0.00536
     if (
-      (firing !== null || input.down[7]) &&
+      (firing !== null || fireTouch !== null || input.down[7]) &&
       s.weapon === 'carbine' &&
       !s.cooldown &&
       !s.reload
@@ -467,7 +509,7 @@ function loop(now) {
     game.update({
       x: pad.x || input.axes[0] || keys.has('KeyD') - keys.has('KeyA'),
       z: pad.z || input.axes[1] || keys.has('KeyS') - keys.has('KeyW'),
-      sprint: keys.has('ShiftLeft') || input.down[10],
+      sprint: keys.has('ShiftLeft') || input.down[10] || sprintTouch !== null,
       crouch: keys.has('KeyC') || duck,
     })
     acc -= step
