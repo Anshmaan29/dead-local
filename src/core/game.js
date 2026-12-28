@@ -1,3 +1,5 @@
+import { createImpulses } from './impulses.js'
+import { trigger } from './traps.js'
 import { createRoute } from './route.js'
 import { mumbai } from './mission.js'
 import RAPIER from '@dimforge/rapier3d-compat'
@@ -23,8 +25,8 @@ function createTrain() {
       RAPIER.ColliderDesc.cuboid(w, h, d).setTranslation(x, y, z),
     )
   }
-  box(0, -0.1, -7, 2, 0.1, 12)
-  for (const side of [-1, 1]) box(side * 1.4, 0.5, -7, 0.35, 0.5, 10)
+  box(0, -0.1, -19, 2, 0.1, 24)
+
   const bag = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(-0.65, 0.32, -7)
@@ -69,6 +71,7 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
     bag,
     reason: '',
   }
+  const physics = createImpulses(world, s)
   function spawn(count) {
     s.enemies = Array.from({ length: count }, (_, i) => ({
       id: i,
@@ -97,13 +100,23 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
   function reload() {
     if (s.phase !== 'defend' || s.reload || s.ammo[s.weapon] === capacity())
       return
+    if (route && s.weapon === 'shotgun' && !s.reserve) {
+      emit('noShells')
+      return
+    }
     s.reload = weapons[s.weapon].reload * (s.loadSpeed || 1)
     emit('reload')
   }
-  function hit(e, damage) {
+  function hit(e, damage, force = 0, side) {
+    if (!e.hp) return
     e.hp = Math.max(0, e.hp - damage)
-    e.stagger = e.kind === 'boss' ? 0 : e.kind === 'heavy' ? 0.1 : 0.34
-    e.z -= e.kind === 'boss' ? 0 : 0.27
+    e.stagger = Math.max(
+      e.frozen || 0,
+      e.kneel || 0,
+      e.kind === 'boss' ? 0 : e.kind === 'heavy' ? 0.1 : 0.34,
+    )
+    if (!e.hp || force) physics.launch(e, force || 3.4, side)
+    else if (e.kind !== 'boss') e.z -= 0.12
     if (e.windup > 0 && (e.interrupt = (e.interrupt || 0) + damage) >= 8) {
       e.windup = e.age = e.interrupt = 0
       e.stagger = 1.2
@@ -111,8 +124,24 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
     }
     e.flash = 0.12
     if (!e.hp) {
+      e.lift = 0
       s.kills++
       if (route) {
+        if (e.kind === 'heavy' || e.kind === 'screamer') {
+          // Slide the loose shells into the traversable part of the aisle.
+          s.drops.push({
+            x: Math.max(-0.72, Math.min(0.72, e.x)),
+            z: Math.max(s.roof ? -10 : -3.4, e.z),
+            life: 15,
+          })
+        }
+        if (
+          e.kind === 'boss' ||
+          (s.elapsed - s.lastKill < 1.2 && s.elapsed - s.lastCut > 2)
+        ) {
+          s.lastCut = s.elapsed
+          emit('cut')
+        }
         s.chain++
         s.lastKill = s.elapsed
         s.brake = Math.max(0, s.brake - 0.6)
@@ -123,21 +152,33 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
   function action(type, target = {}) {
     if (type === 'choose') return route?.choose(target)
     if (!['defend', 'rescue'].includes(s.phase)) return
-    if (type === 'brake') return route?.brake()
+    if (s.opening && type !== 'fire') return
+    if (type === 'brake') {
+      if (route && !s.brake && s.phase === 'defend')
+        bag.applyImpulse({ x: 0.07, y: 0.18, z: -bag.mass() * 7 }, true)
+      return route?.brake()
+    }
     if (type === 'reload') return reload()
     if (type === 'swap' && s.phase === 'defend') {
+      if (route && s.weapon !== 'shotgun' && !s.reserve && !s.ammo.shotgun)
+        return emit('noShells')
       s.reload = 0
       s.weapon =
         s.weapon === 'shotgun' ? (route ? 'carbine' : 'pistol') : 'shotgun'
       s.cooldown = 0.28
       emit('swap')
+      if (route && s.weapon === 'shotgun' && !s.ammo.shotgun && s.reserve)
+        reload()
     }
     if (type === 'kick' && !s.kick) {
       s.kick = 1.5
       for (const e of s.enemies) {
         if (e.hp && Math.hypot(e.x - s.player.x, e.z - s.player.z) < 2.2) {
-          hit(e, s.phase === 'rescue' ? 0 : 1)
-          e.z -= 1.25
+          const broken = !!e.shield
+          e.shield = 0
+          hit(e, s.phase === 'rescue' ? 0 : 1, s.phase === 'rescue' ? 0 : 5)
+          if (broken) emit('shatter')
+          if (s.phase === 'rescue') e.z -= 1.25
           if (e.kind === 'boss') e.charge = e.age = e.windup = 0
         }
       }
@@ -156,6 +197,10 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
     if (type !== 'fire' || s.cooldown > 0 || s.reload > 0) return
     const weapon = weapons[s.weapon]
     if (!s.ammo[s.weapon]) {
+      if (route && s.weapon === 'shotgun' && !s.reserve) {
+        action('swap')
+        return emit('noShells')
+      }
       emit('empty')
       return reload()
     }
@@ -165,7 +210,12 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
     s.recoil =
       s.weapon === 'shotgun' ? 0.16 : s.weapon === 'carbine' ? 0.052 : 0.085
     s.impact = target.point || null
+    s.surface = target.kind === 'enemy' ? 'spore' : 'steel'
+    s.kickSide =
+      (s.fired % 2 ? 1 : -1) * (0.4 + Math.abs(Math.sin(s.fired * 5)))
     emit('shot', s.weapon)
+    if (target.kind === 'trap')
+      return trigger(s, s.traps?.[target.id], hit, emit)
     if (
       target.kind === 'relay' &&
       s.chapter === 1 &&
@@ -191,8 +241,26 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
         s.hits++
         const critical = target.head && s.phase === 'defend'
         const spread = s.weapon === 'shotgun'
+        const broken = e.shield && spread
+        if (e.shield && (!e.kneel || spread)) {
+          if (spread) {
+            e.shield = 0
+          } else if (target.leg) {
+            e.stagger = e.kneel = 2.4
+            emit('kneel')
+          } else {
+            s.surface = 'steel'
+            e.flash = 0.12
+            emit('shield')
+            return
+          }
+        }
         const power = spread && route ? 7 + 3 * s.heavy : weapon.damage
-        hit(e, s.phase === 'rescue' ? 0 : critical ? power * 2 : power)
+        hit(
+          e,
+          s.phase === 'rescue' ? 0 : critical ? power * 2 : power,
+          spread && e.kind !== 'boss' ? 6 : 0,
+        )
         if (critical) emit('critical')
         if (spread && route) {
           for (const other of s.enemies) {
@@ -201,13 +269,15 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
               other.hp &&
               Math.hypot(other.x - e.x, other.z - e.z) < 2 + s.heavy
             )
-              hit(other, 3)
+              hit(other, 3, 4)
           }
         }
+        if (broken) emit('shatter')
       }
     }
   }
   function update(input = {}) {
+    s.tracking = input.tracking
     if (s.phase === 'escape') {
       s.separation += step
       if (s.separation >= 2) end('')
@@ -229,8 +299,16 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
     p.invulnerable = Math.max(0, p.invulnerable - step)
     if (s.reload > 0) {
       s.reload = Math.max(0, s.reload - step)
-      if (!s.reload) s.ammo[s.weapon] = capacity()
+      if (!s.reload) {
+        const rounds = Math.min(
+          capacity() - s.ammo[s.weapon],
+          route && s.weapon === 'shotgun' ? s.reserve : Infinity,
+        )
+        if (route && s.weapon === 'shotgun') s.reserve -= rounds
+        s.ammo[s.weapon] += rounds
+      }
     }
+    if (s.opening) input = {}
     const sprint =
       input.sprint && !input.crouch && (input.x || input.z) && p.stamina > 0
     p.stamina = clamp(
@@ -251,7 +329,12 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
     // Never let the player walk through a live attacker.
     let limit = s.roof ? -11 : s.phase === 'rescue' ? -2.8 : -3.55
     for (const e of s.enemies)
-      if (e.hp && e.z < pz) limit = Math.max(limit, Math.min(pz, e.z + 0.94))
+      if (
+        e.hp &&
+        e.z < pz &&
+        Math.abs(p.x - e.x) < (e.kind === 'boss' ? 1.4 : 0.74)
+      )
+        limit = Math.max(limit, Math.min(pz, e.z + 0.94))
     p.z = clamp(p.z + p.vz * step, limit, s.roof ? 2.3 : 0.7)
     const stride = p.stride || 0
     p.stride = stride + Math.hypot(p.x - px, p.z - pz) * 4.1
@@ -261,7 +344,7 @@ export function createGame(emit = () => {}, mission = mumbai, saved = null) {
     s.sway = Math.sin(s.elapsed * 1.15)
     bag.resetForces(true)
     bag.addForce({ x: bag.mass() * 5 * s.sway, y: 0, z: 0 }, true)
-    world.step()
+    physics.tick(step)
     if (route && s.phase === 'defend') return route.update()
     if (s.phase === 'defend' && s.enemies.every((e) => !e.hp && e.fall >= 1)) {
       if (s.wave < mission.waves.length) {

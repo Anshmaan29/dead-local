@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="en">
   <head>
+    <link rel="icon" href="/train.svg" />
     <meta charset="UTF-8" />
     <title>Dead Local · Scene tests</title>
     <style>
@@ -78,7 +79,7 @@
       function show(i) {
         if (i === 10) {
           show(1)
-          game.action('fire',view.aim(0,0))
+          game.action('fire', view.aim(0, 0))
           view.draw(game.state)
           return
         }

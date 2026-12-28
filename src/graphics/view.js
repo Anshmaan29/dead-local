@@ -1,8 +1,9 @@
+import { createEncounters } from './encounters.js'
 import { createFilm } from './film.js'
 import { openingCamera } from './prologue.js'
 import * as T from 'three'
 import { createMonsoon, haloMap } from './monsoon.js'
-import { part, matte, lit, batch, rod } from './geometry.js'
+import { part, matte, lit } from './geometry.js'
 import { createActors } from './actors.js'
 import { createExterior } from './exterior.js'
 import { clamp, group, mix, smooth } from './geometry.js'
@@ -52,29 +53,19 @@ export function createView(canvas) {
     const face = part(node, lit(0xff5b14), 0, 0, 0.09, 0.32, 0.42, 0.05)
     for (const h of [-0.12, 0, 0.12])
       part(node, matte(0x251f14), 0, h, 0.12, 0.24, 0.04, 0.02)
-    const bulb = new T.PointLight(0xff5413, 2, 2)
-    node.add(bulb)
-    bulb.position.z = 0.26
-    return { node, face, bulb }
+    return { node, face }
   })
+  const bulb = new T.PointLight(0xff5413, 0, 2)
+  rear.add(bulb)
   const flareMap = haloMap()
-  const sparks = Array.from({ length: 14 }, () => {
-    const spark = new T.Sprite(
-      new T.SpriteMaterial({
-        map: flareMap,
-        color: 0xffaf44,
-        blending: T.AdditiveBlending,
-        depthWrite: false,
-      }),
-    )
-    scene.add(spark)
-    return spark
-  })
+  const encounters = createEncounters(scene, flareMap)
+  const passLight = new T.PointLight(0xffd384, 0, 10)
+  scene.add(passLight)
   let lastFired = 0,
     sparkAge = 1
   const trace = part(scene, lit(0xffd286), 0, 0, 0, 0.011, 0.011, 1)
   const muzzle = new T.Vector3()
-  const temp = new T.Vector3()
+
   const train = createTrain(front, rear, contact)
   city.traverse((o) => o.layers.set(1))
   for (const coach of [front, rear])
@@ -135,20 +126,36 @@ export function createView(canvas) {
     collect(front)
     collect(rear)
     collect(actors.runner)
+    collect(encounters.root)
     ray.setFromCamera(pointer.set(x, y), camera)
     const hit = ray.intersectObjects(candidates, false)[0]
     let head = false
     for (let node = hit?.object; node; node = node.parent) {
       head ||= !!node.userData.head
       const { kind, id } = node.userData
-      if (kind) return { kind, id, point: hit.point, head }
+      if (kind) {
+        const enemy = kind === 'enemy' ? last.enemies[id] : null
+        return {
+          kind,
+          id,
+          point: hit.point,
+          head,
+          leg: !!enemy && hit.point.y < 0.58 * (enemy.scale || 1),
+        }
+      }
+    }
+    if (assist && last.phase === 'rescue' && !last.safe) {
+      const goal = new T.Vector3(0, 2.28, -15).project(camera)
+      if (Math.hypot((x - goal.x) * w, (y - goal.y) * h) < 80)
+        return aim(goal.x, goal.y, false)
     }
     if (assist) {
-      let best = 30,
+      let best = Math.min(44, Math.max(29, Math.min(w, h) * 0.089)),
         point = null
       for (const node of [
         ...characters.children,
         ...relays.map((r) => r.node),
+        ...encounters.targets,
       ]) {
         if (
           !node.visible ||
@@ -158,9 +165,11 @@ export function createView(canvas) {
           continue
         const enemy = last.enemies[node.userData.id]
         const location = node.position.clone()
+        if (last.phase === 'rescue' && node.userData.kind === 'enemy') continue
         if (node.userData.kind === 'enemy')
           location.y += node.scale.y * (enemy?.kind === 'crawler' ? 0.67 : 1.17)
         location.project(camera)
+        if (location.z > 1 || location.z < 0) continue
         const pixels =
           Math.hypot((x - location.x) * w, (y - location.y) * h) * 0.5
         if (pixels < best) {
@@ -173,6 +182,32 @@ export function createView(canvas) {
     return { point: hit?.point || ray.ray.at(26, new T.Vector3()) }
   }
 
+  // Project only live body centres when tracking. Shots still raycast the
+  // actual geometry so aim assistance cannot fire through the gate.
+  const projected = new T.Vector3()
+  function nearby(x = 0, y = 0, runnerOnly = false) {
+    let best = runnerOnly ? 22 : Math.min(54, Math.min(w, h) * 0.12),
+      result = null
+    if (!last || last.phase !== 'defend') return null
+    for (const node of characters.children) {
+      const e = last.enemies[node.userData.id]
+      if (!node.visible || !e?.hp || (runnerOnly && e.kind !== 'runner'))
+        continue
+      projected.copy(node.position)
+      projected.y +=
+        node.scale.y * (e.kind === 'crawler' ? 0.65 : e.kneel ? 0.81 : 1.22)
+      projected.project(camera)
+      if (projected.z < 0 || projected.z > 1) continue
+      const dx = (projected.x - x) * w * 0.5,
+        dy = (y - projected.y) * h * 0.5
+      const dist = Math.hypot(dx, dy)
+      if (dist < best) {
+        result = { id: e.id, x: dx, y: dy }
+        best = dist
+      }
+    }
+    return result
+  }
   let low = handheld
   let w,
     h,
@@ -201,7 +236,9 @@ export function createView(canvas) {
   addEventListener('resize', resize)
 
   let zoom = 0
-  let last,
+  let wasOpening,
+    lastStage,
+    last,
     wave,
     elapsed = 0,
     separation = 0
@@ -218,6 +255,8 @@ export function createView(canvas) {
       resize()
     }
     const reset =
+      lastStage !== s.stage ||
+      wasOpening !== s.opening ||
       (last !== s && (s.introTime == null || last?.introTime == null)) ||
       elapsed > s.elapsed
     const dt = reset
@@ -231,7 +270,7 @@ export function createView(canvas) {
       updateLens()
     }
     const stage = clamp(s.separation / 2, 0, 1)
-    const clock = s.elapsed + s.separation
+    const clock = s.elapsed + s.separation + (s.idle || 0)
     if (reset) {
       previous.x = s.player.x
       previous.z = s.player.z
@@ -241,14 +280,34 @@ export function createView(canvas) {
     characters.position.z = rear.position.z
     const outside = !!s.roof
     const outage = s.chapter === 1 && s.signal < 3
-    const blackout = outage ? 0.18 : s.chapter === 3 ? 0.47 : 1
+    const lightning = motion * Math.min(1, (s.lightning || 0) * 5)
+    const dark = s.boss?.rage
+    const blackout = outage
+      ? 0.038 + lightning * 1.9
+      : s.opening
+        ? 0.49 + 0.32 * motion * Math.cos(clock * 21)
+        : s.chapter === 3
+          ? 0.47
+          : 1
+    const sweep = s.passing > 0 ? (3.7 - s.passing) * 44 - 54 : -200
+    passLight.position.set(2.05, outside ? 1.12 : 1.67, sweep)
+    passLight.intensity = motion && s.passing ? 78 : 0
+    encounters.draw(s, clock, reset, motion)
     front.visible = rear.visible = city.visible = !outside
     storm.root.visible = outside
+    storm.local(s, clock, motion)
     rim.intensity = outside ? 0.92 : 0.88 * blackout + 0.42
     ambient.intensity = outside ? 1.25 : 0.88 * blackout
     scene.environmentIntensity = outside ? 0.72 : 0.34 * blackout
     fill.intensity = outside ? 1.14 : 0.58 * blackout
     key.intensity = outside ? 1.25 : 0.72 * blackout
+    if (dark) {
+      rim.intensity = 0.63 + lightning * 6
+      ambient.intensity = 0.13 + lightning
+      scene.environmentIntensity = 0.12 + lightning
+      fill.intensity = 0.07 + lightning * 4
+      key.intensity = 0.14 + lightning
+    }
     scene.fog.density = outside ? 0.018 : outage ? 0.053 : 0.035
     for (const { lamp, intensity } of lamps) {
       lamp.intensity =
@@ -266,19 +325,23 @@ export function createView(canvas) {
         s.chapter === 3 ? 0xff3c16 : s.chapter === 6 ? 0x63cacf : 0xffba7c,
       )
     }
-    relays.forEach(({ node, bulb, face }, i) => {
+    bulb.intensity = 0
+    relays.forEach(({ node, face }, i) => {
       node.visible = s.chapter === 1 && i === s.signal && s.signal < s.wave
+      if (!node.visible) return
+      bulb.position.copy(node.position)
+      bulb.position.z += 0.26
       bulb.intensity = 2.8 + motion * 1.3 * Math.sin(clock * 10)
       face.material.color.setScalar(0.8).setRGB(1, 0.24 * bulb.intensity, 0.025)
     })
-    beam.intensity = outage ? 24 : outside ? 6 : 8
+    beam.intensity = outage || dark ? 46 : outside ? 6 : 8
     beam.target.position.set(
       (s.aimX || 0) * camera.aspect * 5,
       (s.aimY || 0) * 5,
       -9,
     )
     if (s.introTime != null) beam.intensity = s.introTime > 9 ? 18 : 3
-    if (!outside) fill.intensity += 0.42
+    if (!outside && !outage) fill.intensity += 0.42
     if (!outside) train.draw(s, clock, motion)
     actors.draw(s, dt, resetActors, motion)
     if (!outside) world.draw(clock, s.separation, motion)
@@ -302,14 +365,21 @@ export function createView(canvas) {
         p.y + Math.sin((p.stride || 0) * 2) * 0.009 * move * motion,
         p.z,
       )
-      const jolt = Math.sin((s.shock || 0) * 11) * 0.049
+      const wind =
+        s.passing > 0 && sweep > -4
+          ? Math.sin(clock * 39) * 0.014 * Math.min(1, s.passing)
+          : 0
+      const jolt =
+        -Math.sin((s.shock || 0) * 4.83) * 0.125 +
+        wind +
+        Math.sin(clock * 59) * (s.blast || 0) * 0.1
       camera.rotation.set(
         (outside ? -0.092 : -0.045) +
-          s.recoil * 0.32 * motion +
+          s.recoil * 0.45 * motion +
           (s.lookY || 0) +
           jolt * motion,
-        s.lookX || 0,
-        (previous.sway * 0.012 + jolt + (s.damage || 0) * 0.052) * motion,
+        (s.lookX || 0) + motion * s.recoil * (s.kickSide || 0) * 0.14,
+        (previous.sway * 0.012 + jolt * 0.4 + (s.damage || 0) * 0.052) * motion,
         'YXZ',
       )
       zoom = mix(reset ? 0 : zoom, s.aiming || 0, 1 - Math.exp(-dt * 17))
@@ -334,20 +404,10 @@ export function createView(canvas) {
     }
     lastFired = s.fired
     trace.visible = !!s.impact && sparkAge < 0.041
-    sparks.forEach((spark, i) => {
-      spark.visible = !!s.impact && sparkAge < 0.26
-      if (!spark.visible) return
-      temp.set(
-        Math.cos(i * 23) * 3,
-        1 + Math.sin(i * 29) * 3 - 10 * sparkAge,
-        Math.sin(i * 4) * 2,
-      )
-      spark.position.copy(s.impact).addScaledVector(temp, sparkAge)
-      spark.scale.setScalar(i === 0 ? 0.75 : 0.1 + i * 0.006)
-      spark.material.opacity = (1 - sparkAge / 0.26) * (i === 0 ? 0.42 : 1)
-    })
     previous.x = s.player.x
     previous.z = s.player.z
+    wasOpening = s.opening
+    lastStage = s.stage
     last = s
     wave = s.wave
     elapsed = s.elapsed
@@ -380,6 +440,8 @@ export function createView(canvas) {
   return {
     draw,
     aim,
+    tracking: (x, y) => nearby(x, y, true)?.id ?? -1,
+    magnet: () => nearby(),
     stats: () => ({
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,

@@ -99,6 +99,10 @@ export function createActors(rear, scene, contact) {
     bumpMap: clothMap,
     bumpScale: 0.006,
   })
+  const painted = new T.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.64,
+  })
   const eye = matte(0xbca992, 0.49)
   const iris = matte(0x33221b, 0.41)
   const pupil = matte(0x171313, 0.39)
@@ -491,7 +495,7 @@ export function createActors(rear, scene, contact) {
         ball,
       ).rotation.z = side * -0.13
     }
-    batch(fallback)
+    batch(fallback, painted)
     const details = group(face)
     for (const side of [-1, 1]) {
       part(details, eye, side * 0.035, 0.038, 0.085, 0.025, 0.0105, 0.014, ball)
@@ -566,7 +570,7 @@ export function createActors(rear, scene, contact) {
           lock.rotation.set(-0.6, 0.12, -0.45)
         }
     }
-    batch(details)
+    batch(details, painted)
     const headMat = new T.MeshStandardMaterial({
       vertexColors: true,
       color: new T.Color(complexion).lerp(new T.Color(0xffffff), 0.59),
@@ -746,6 +750,37 @@ export function createActors(rear, scene, contact) {
       batch(fungus)
       batch(infectedEye)
     }
+    const shield = group(body, 0, 1.27, 0.32)
+    const steel = matte(0x526371, 0.33, 0.78)
+    const edge = matte(0x9aa7a9, 0.27, 0.74)
+    const warningBand = matte(0xf1a322)
+    part(shield, steel, 0, -0.1, 0, 0.63, 1.03, 0.058)
+    for (const side of [-1, 1]) {
+      part(shield, edge, side * 0.29, 0.02, 0.035, 0.048, 1.29, 0.039)
+      part(shield, steel, side * 0.24, 0.49, 0, 0.13, 0.45, 0.065)
+    }
+    part(shield, edge, 0, 0.68, 0, 0.63, 0.085, 0.085)
+    for (let i = -2; i <= 2; i++)
+      part(
+        shield,
+        warningBand,
+        i * 0.113,
+        -0.48,
+        0.035,
+        0.054,
+        0.14,
+        0.02,
+      ).rotation.z = -0.41
+    for (const y of [-0.3, -0.21, -0.12, 0.24])
+      part(shield, edge, 0, y, 0.04, 0.49, 0.021, 0.04)
+    batch(
+      shield,
+      new T.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.43,
+        metalness: 0.58,
+      }),
+    )
     let sculpt, actor, x, z, clock, gait, speed, heading, glance, lured
     return {
       shape,
@@ -818,7 +853,9 @@ export function createActors(rear, scene, contact) {
         const bulk = boss ? 1.43 : e.kind === 'heavy' ? 1.27 : 1
         const scale = e.scale || 1
         shape.scale.set(width * scale * bulk, height * scale, scale * bulk)
-        armor.visible = boss || e.kind === 'heavy'
+        shield.visible = !!e.shield && !e.kneel && !!e.hp
+        shield.rotation.z = Math.sin(clock * 3) * 0.05 + (e.flash > 0 ? 0.2 : 0)
+        armor.visible = boss || !!e.shield
         fungus.visible = !friend && (boss || (!distant && (crawling || wraith)))
         fungus.scale.setScalar(boss ? 1.28 : wraith ? 1.06 : 0.76)
         infectedEye.visible = !friend && !distant
@@ -829,7 +866,7 @@ export function createActors(rear, scene, contact) {
             e.windup > 0 ? 0xffffab : wraith ? 0x4399a6 : 0xa53e1f,
           )
         }
-        clock += dt
+        if (!e.frozen) clock += dt
         const dx = e.x - x
         const dz = e.z - z
         x = e.x
@@ -862,7 +899,11 @@ export function createActors(rear, scene, contact) {
           Math.cos(target - heading),
         )
         heading += turn * fade(glance > 0.14 ? 2.5 : 10, dt)
-        shape.position.set(e.x, -(e.climb || 0) * 1.32, e.z)
+        shape.position.set(
+          e.x,
+          (e.pose ? 0 : e.lift || 0) - (e.climb || 0) * 1.32,
+          e.z,
+        )
         shape.rotation.y = heading
         const falling = smooth(0, 1, e.fall ?? 0)
         const hit =
@@ -888,7 +929,8 @@ export function createActors(rear, scene, contact) {
         const lurch = friend
           ? 0
           : 0.34 + 0.12 * Math.sin(5 * clock + id) + swipe * 0.32
-        const hunched = fixing || !!e.windup || crawling
+        const hunched =
+          fixing || !!e.windup || crawling || !!e.kneel || !!e.enter
         body.rotation.set(
           falling * -(1.12 + (id % 2) * 0.14),
           0,
@@ -899,6 +941,20 @@ export function createActors(rear, scene, contact) {
           falling * 0.26 + 0.19 * vault + 0.23 * pounce,
           -falling * 0.13,
         )
+        if (e.pose) {
+          // Rotate around the capsule centre, not the soles of the boots.
+          shape.rotation.y = 0
+          body.quaternion.copy(e.pose.q)
+          const pivot = 0.66 + (e.height || 0)
+          body.position.set(0, -pivot, 0).applyQuaternion(body.quaternion)
+          body.position.y += e.pose.y
+        }
+        if (e.kneel && !e.pose) body.position.y -= 0.24
+        if (e.frozen || e.voltage) headMat.color.setHex(0x80c9f5)
+        if (e.enter > 0)
+          body.rotation.z +=
+            e.side * Math.sin((Math.PI * e.enter) / 0.86) * 0.53
+        if (e.evade > 1.4) body.rotation.z -= 0.3 * e.dodge
         const lift =
           locomotion * (0.012 + 0.026 * run) * Math.abs(Math.sin(tau * gait))
         hips.position.y =

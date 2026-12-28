@@ -89,16 +89,17 @@ export function createMonsoon(scene) {
         shift: { value: new T.Vector2() },
         ratio: { value: 1 },
         storm: { value: 0 },
+        dark: { value: 1 },
       },
       depthWrite: false,
       depthTest: false,
       vertexShader:
         'varying vec2 u; void main(){u=uv; gl_Position=vec4(position.xy,1.,1.);}',
-      fragmentShader: `uniform sampler2D sky; uniform vec2 shift;uniform float ratio,storm; varying vec2 u;
+      fragmentShader: `uniform sampler2D sky; uniform vec2 shift;uniform float ratio,storm,dark; varying vec2 u;
     void main(){
       vec2 t=(u-.5)*vec2(min(.98,ratio*.51),1.)+vec2(.5,.485)+shift;
       vec3 c=texture2D(sky,clamp(t,0.,1.)).rgb;
-      gl_FragColor=vec4(c*(1.+storm)+vec3(.12,.22,.34)*storm,1.);
+      gl_FragColor=vec4(c*(dark+storm)+vec3(.12,.22,.34)*storm,1.);
       #include <colorspace_fragment>
     }`,
     }),
@@ -115,7 +116,7 @@ export function createMonsoon(scene) {
     white = lit(0xffeba0),
     red = lit(0xff3515)
   const map = haloMap()
-  const local = createLocalTrain(root, map)
+  const local = createLocalTrain(scene, map)
   const weather = new T.TextureLoader().load(
     import.meta.env.BASE_URL + 'materials/rusty_metal_02_diff_1k.jpg',
   )
@@ -257,6 +258,24 @@ export function createMonsoon(scene) {
     )
   drops.frustumCulled = false
   root.add(drops)
+  const hatch = group(root, 0, 0.023, -9.36)
+  rounded(hatch, iron, 0, 0, 0, 1.58, 0.055, 1.7)
+  const guide = emitter(0x46ffd6, 1.6)
+  for (const side of [-1, 1]) {
+    part(hatch, guide, side * 0.76, 0.034, 0, 0.04, 0.015, 1.62)
+    for (let i = 0; i < 3; i++)
+      part(
+        hatch,
+        guide,
+        side * 0.18,
+        0.034,
+        0.5 - i * 0.45,
+        0.065,
+        0.018,
+        0.48,
+      ).rotation.y = side * 0.87
+  }
+  batch(hatch)
   const kit = group(root)
   const tape = emitter(0x47ffba, 1.5)
   rounded(kit, iron, 0, 0.165, 0, 0.56, 0.33, 0.356, 0.034)
@@ -272,9 +291,12 @@ export function createMonsoon(scene) {
   root.add(wash)
   return {
     root,
+    local,
     draw(s, camera, t, motion) {
       const clock = t * motion
-      local(s, clock, motion)
+
+      hatch.visible = !!s.hatch
+      guide.color.setRGB(0.08, 1.2 + 0.4 * motion * Math.sin(clock * 7), 0.84)
       kit.visible = !!s.kit && !s.preview
       if (kit.visible) {
         kit.position.set(s.kit.x, 0, s.kit.z)
@@ -286,17 +308,22 @@ export function createMonsoon(scene) {
         Math.max(0, Math.sin(clock * 0.72) * Math.cos(clock * 3.6)),
         25,
       )
-      rim.intensity = 3.8 + flash * 6
+      const stormFlash = flash + motion * (s.lightning || 0) * 4
+      rim.intensity = (s.boss?.rage ? 0.6 : 3.8) + stormFlash * 6
+      wash.intensity = s.boss?.rage ? 0.4 : 8
+      drops.count += s.passing > 0 ? 500 : 0
+      drops.count = Math.min(drops.count, drops.instanceMatrix.count)
       rim.color.setHex(
         s.chapter === 4 ? 0xff3419 : s.chapter === 5 ? 0x93d4ff : 0xff9352,
       )
       wash.position.set(-2, 1.2, ((clock * 8) % 15) - 12)
+      background.material.uniforms.dark.value = s.boss?.rage ? 0.065 : 1
       background.material.uniforms.ratio.value = camera.aspect
       background.material.uniforms.shift.value.set(
         camera.rotation.y * -0.2,
         camera.rotation.x * 0.53,
       )
-      background.material.uniforms.storm.value = flash
+      background.material.uniforms.storm.value = stormFlash
       deckMat.uniforms.time.value = clock
       bridge.position.z = ((clock * 16 + 57) % 80) - 40
       bar.visible = s.beam > 0

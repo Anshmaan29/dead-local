@@ -67,16 +67,18 @@ export function showGame() {
   el('message').textContent = ''
 }
 export function feedback(name, payload) {
-  if (['critical', 'impact'].includes(name)) {
-    el('cross').style.color = name === 'critical' ? '#ff5831' : 'white'
-    el('cross').animate(
+  if (['critical', 'impact', 'shatter'].includes(name)) {
+    const marker = el('marker')
+    marker.className = name
+    marker.getAnimations().forEach((a) => a.cancel())
+    marker.animate(
       [
-        { scale: '1.9', rotate: '45deg' },
-        { scale: '1', rotate: '0deg' },
+        { opacity: 1, scale: name === 'shatter' ? 1.7 : 1.25 },
+        { opacity: 0, scale: 1 },
       ],
-      { duration: 130 },
+      { duration: name === 'impact' ? 170 : 300 },
     )
-    return
+    if (name !== 'shatter') return
   }
   const text = {
     safe: 'Passenger clear · Close gate',
@@ -89,7 +91,21 @@ export function feedback(name, payload) {
     stunned: 'Charge broken',
     rescue: 'Three rounds · Draw them away',
     critical: 'Critical hit',
-    kit: 'Resupplied · HP, mag and brake',
+    hatch: 'Hatch open · Push forward to skip the swarm',
+    fixed: 'Coupling repaired · Final wave bypassed',
+    kit: 'Resupplied  /  +3 shells',
+    noShells: 'No shells · Find a case or down a heavy',
+    shells: '+2 shells',
+    saved: 'Vest clear  /  +1 shell',
+    shield: 'Aim at the legs or use the shotgun',
+    kneel: 'Kneeling · Go for the head',
+    shatter: 'Door broken',
+    rage: 'Power down · Watch the roof',
+    cut: 'Adrenaline cut',
+    frost: 'Frozen · 3 seconds',
+    arc: 'Live wire · Floor charged',
+    fuel: 'Fuel ignited',
+    unlock: 'Mouse look unavailable',
   }
   if (!text[name]) return
   el('message').textContent = text[name]
@@ -111,9 +127,14 @@ export function renderHUD(s) {
         : 'Clear the aisle'
   if (s.chapter === 5) goal = 'Dodge the arms · ' + remaining + 's'
   if (s.chapter === 2) goal = 'Hold out · ' + remaining + 's'
-  if (s.chapter === 3)
+  if (s.hatch) goal = 'Sprint to green hatch or clear roof'
+  if (s.chapter === 3 && !s.repaired)
     goal =
-      'Guard engineer · ' + Math.max(0, s.engineer) + '% · ' + s.wave + '/4'
+      'Stand by Rafiq · Repair ' +
+      Math.floor(s.repair * 100) +
+      '%  /  HP ' +
+      s.engineer
+  if (s.repaired) goal = 'Guard Rafiq · ' + s.engineer + '% · ' + s.wave + '/3'
   if (!stage) goal += ' ' + s.wave + '/2'
   if (rescue)
     goal =
@@ -129,7 +150,17 @@ export function renderHUD(s) {
     'cinematic',
     s.phase === 'escape' || s.separation > 0,
   )
-  el('goal').textContent = goal
+  el('goal').textContent = s.opening ? 'Cover the yellow vest' : goal
+  const radio = el('radio')
+  radio.textContent = s.opening
+    ? s.enemies[0]?.hp
+      ? '“Jaldi! Gate pe goli maar!”'
+      : '“Bach gaya! Chhat pe jao!”'
+    : stage && !rescue && s.clock < 4.8
+      ? stage.radio
+      : ''
+  el('hud').classList.toggle('opening', !!s.opening)
+  el('hud').classList.toggle('cut', s.cut > 0)
   el('clock').textContent = s.mission.endless
     ? 'Stop ' + (s.stop + 1) + ' · ' + stage.name
     : stage && !rescue
@@ -145,6 +176,9 @@ export function renderHUD(s) {
       : s.boss?.windup > 0
         ? 'CHARGE  ·  SHOOT OR BRAKE'
         : ''
+  if (s.boss?.jump > 0)
+    el('danger').textContent =
+      s.boss.land > 0 ? '← DODGE LEFT' : 'DODGE RIGHT →'
   if (s.arm > 0)
     el('danger').textContent =
       (s.safeLane * s.player.x > 0.3 ? 'HOLD ' : 'MOVE ') +
@@ -184,7 +218,7 @@ export function renderHUD(s) {
   el('status').classList.toggle('warning', s.player.hp <= 30 || ammo < 2)
   if (performance.now() > expiry)
     el('message').textContent =
-      s.kit && s.clock > 2 && s.clock < 7 && !s.arm && !s.beam
+      s.kit && s.clock > 5 && s.clock < 8 && !s.arm && !s.beam
         ? 'Walk to the green case · ' + (s.kit.x < 0 ? 'left' : 'right')
         : ''
   if (
@@ -193,6 +227,25 @@ export function renderHUD(s) {
     performance.now() > expiry
   )
     el('message').textContent = s.chain + '× streak'
+  const swap = action('swap')
+  swap.textContent = stage
+    ? s.weapon === 'shotgun'
+      ? 'Carbine'
+      : 'Shells ' + (s.ammo.shotgun + s.reserve)
+    : 'Swap'
+  if (s.weapon === 'shotgun' && stage)
+    el('status').textContent += '  +' + s.reserve
+  if (
+    !el('message').textContent &&
+    s.chapter === 0 &&
+    s.clock > 8 &&
+    s.clock < 13 &&
+    !s.hatch
+  )
+    el('message').textContent = 'Shoot a red tank when they crowd it'
+  if (!el('message').textContent && s.drops?.length)
+    el('message').textContent =
+      'Collect shells · ' + (s.drops[0].x < s.player.x ? 'left' : 'right')
   kick.textContent = s.kick ? 'Kick ' + s.kick.toFixed(1) : 'Kick'
   lever.hidden = !rescue
   lever.textContent =

@@ -1,4 +1,6 @@
-<!doctype html><meta charset="utf-8" /><title>Dead Local frame test</title>
+<!doctype html><link rel="icon" href="/train.svg" /><meta
+  charset="utf-8"
+/><title>Dead Local frame test</title>
 <style>
   body {
     margin: 0;
@@ -42,15 +44,23 @@
       const info = document.createElement('output')
       const frame = document.createElement('iframe')
       const queue = qs.has('all')
-        ? ['desktop', 'desktop&coach', 'phone&low', 'phone&low&coach']
+        ? [
+            'desktop',
+            'desktop&coach',
+            'phone&low&landscape',
+            'phone&low&landscape&coach',
+            'phone&low',
+            'phone&low&coach',
+          ]
         : [qs.toString()]
       const results = []
       let scene
       function next() {
         scene = queue.shift()
         const mobile = scene.includes('phone')
-        frame.style.width = (mobile ? 390 : 1280) + 'px'
-        frame.style.height = (mobile ? 844 : 720) + 'px'
+        const wide = scene.includes('landscape')
+        frame.style.width = (wide ? 844 : mobile ? 390 : 1280) + 'px'
+        frame.style.height = (wide ? 390 : mobile ? 844 : 720) + 'px'
         frame.src = '?scene&' + scene
       }
       info.textContent = 'Loading simulation…'
@@ -115,6 +125,18 @@
         view.draw(s)
         const stats = view.stats()
         if (span > 3000) {
+          if (t - last > 60)
+            console.warn(
+              'Long frame',
+              innerWidth,
+              s.stage.name,
+              Math.round(t - last),
+              'ms at',
+              s.clock.toFixed(2),
+              stats.weapon,
+              stats.calls,
+              'calls',
+            )
           frames.push(t - last)
           calls += stats.calls
         }
@@ -133,6 +155,8 @@
             fps.toFixed(1) +
             ' FPS · p95 ' +
             p95.toFixed(1) +
+            ' ms · max ' +
+            frames.at(-1).toFixed(1) +
             ' ms\n' +
             Math.round(calls / frames.length) +
             ' calls · scale ' +

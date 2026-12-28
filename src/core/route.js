@@ -1,3 +1,4 @@
+import { traps, conduct } from './traps.js'
 import { perks } from './mission.js'
 
 // One continuous train ride. Checkpoints contain only the last loadout and totals.
@@ -25,12 +26,19 @@ export function createRoute(s, emit, hit, end, step, saved) {
     }
     s.roof = !!s.stage.roof
     s.phase = 'defend'
+    s.reserve = 0
+    s.drops = []
+    s.traps = traps(s.roof)
+    s.passAt = 5 + index
+    s.passing = s.lightning = s.blast = 0
+    s.lastCut = -5
+    s.lookX = s.lookY = 0
     s.weapon = 'carbine'
     s.mag = 20 + 8 * s.mods.filter((m) => m === 'drum').length
     s.loadSpeed = 0.78 ** s.mods.filter((m) => m === 'spring').length
     s.brakeSpeed = 1.28 ** s.mods.filter((m) => m === 'battery').length
     s.heavy = s.mods.filter((m) => m === 'slug').length
-    s.ammo = { carbine: s.mag, pistol: 8, shotgun: 4 }
+    s.ammo = { carbine: s.mag, pistol: 8, shotgun: 2 }
     p.max = 100 + 15 * s.mods.filter((m) => m === 'med').length
     Object.assign(p, {
       x: 0,
@@ -54,6 +62,9 @@ export function createRoute(s, emit, hit, end, step, saved) {
     }
     Object.assign(s, {
       clock: 0,
+      hatch: false,
+      repair: 0,
+      repaired: false,
       wave: 1,
       brake: 0,
       shock: 0,
@@ -84,6 +95,16 @@ export function createRoute(s, emit, hit, end, step, saved) {
       s.roof && index !== 4
         ? { x: s.seed > 0.5 ? 1.02 : -1.02, z: -4.5 - 3 * s.seed }
         : null
+    if (s.opening) {
+      s.roof = false
+      s.traps = []
+      s.kit = null
+      s.gate = 0.98
+      p.z = -2.7
+      s.runner = { x: -0.63, z: -4.37 }
+      Object.assign(add(0, 'runner'), { x: 0.08, z: -5.7, hp: 4 })
+      return
+    }
     startPack()
     emit('stage', index)
   }
@@ -106,6 +127,9 @@ export function createRoute(s, emit, hit, end, step, saved) {
       id,
       kind,
       scale,
+      shield: heavy,
+      focus: 0,
+      lift: 0,
       hp,
       max: hp,
       x: side * (0.24 + rand() * (roof ? 1.16 : 0.49)),
@@ -135,7 +159,18 @@ export function createRoute(s, emit, hit, end, step, saved) {
       e.z = p.z - 5 - rand() * 4
       e.climb = 1
     }
+    if (!roof && !initial && (kind === 'crawler' || kind === 'runner')) {
+      e.entry = kind === 'runner' ? 'vault' : rand() < 0.5 ? 'window' : 'rack'
+      e.x = side * (e.entry === 'rack' ? 1.34 : 1.72)
+      e.z = -6.9 - 2 * Math.floor(rand() * 3)
+      e.enter = 0.86
+      e.lift = e.entry === 'rack' ? 1.93 : e.entry === 'window' ? 1.15 : 0.43
+      e.originX = e.x
+      e.originY = e.lift
+      emit(e.entry === 'window' ? 'glass' : 'vault', side)
+    }
     if (roof && initial) e.z += Math.min(0, p.z)
+    if (roof && !initial && !e.climb) e.z = Math.min(e.z, p.z - 6)
     if (boss) {
       e.z = -13
       e.x = 0
@@ -170,13 +205,19 @@ export function createRoute(s, emit, hit, end, step, saved) {
   function startPack() {
     s.spawned = 0
     s.enemies = []
-    s.nextSpawn = 1.6
+    s.nextSpawn = 1.1
+    if (s.chapter === 0 && s.wave === 3) {
+      s.hatch = true
+      emit('hatch')
+    }
     for (let i = 0; i < (s.chapter === 4 ? 1 : 2); i++) spawn(i, true)
     emit('pack', s.wave)
   }
   function cleared() {
     if (s.chapter === s.mission.route.length - 1) {
       s.phase = 'rescue'
+      s.traps = []
+      s.drops = []
       s.weapon = 'pistol'
       s.ammo.pistol = 3
       s.runner = { x: 0, z: -13 }
@@ -241,17 +282,42 @@ export function createRoute(s, emit, hit, end, step, saved) {
     emit('brake')
     for (const e of s.enemies) {
       if (!e.hp) continue
-      hit(e, 2)
+      hit(e, 2, e.kind === 'boss' ? 3 : 7)
       e.age = e.charge = e.windup = e.interrupt = 0
       e.stagger = 1.6
-      e.z = Math.max(-36, e.z - 3.2)
+      e.jump = e.lift = 0
     }
   }
   function move(e) {
     e.flash = Math.max(0, e.flash - step)
     if (!e.hp) {
-      e.fall = Math.min(1, e.fall + step * 1.65)
+      e.fall = Math.min(1, e.fall + step * 1.15)
       return
+    }
+    for (const key of ['kneel', 'frozen', 'voltage', 'evade'])
+      if (e[key] > 0) e[key] = Math.max(0, e[key] - step)
+    if (e.flight > 0) {
+      e.enter = e.lift = e.jump = 0
+      e.stagger = Math.max(0, e.stagger - step)
+      return
+    }
+    if (e.enter > 0) {
+      e.enter = Math.max(0, e.enter - step)
+      const u = 1 - e.enter / 0.86
+      e.x = e.originX * (1 - u) + e.side * 0.54 * u
+      e.lift =
+        e.originY * (1 - u * u) +
+        Math.sin(u * Math.PI) * (e.entry === 'vault' ? 0.58 : 0.12)
+      e.z += step * 1.85
+      return
+    }
+    if (e.kind === 'runner') {
+      e.focus = s.tracking === e.id && !e.evade ? e.focus + step : 0
+      if (e.focus > 0.5 && p.z - e.z > 2) {
+        e.evade = 1.8
+        e.dodge = e.x > 0 ? -1 : 1
+        e.focus = 0
+      }
     }
     if (e.stagger > 0) {
       e.stagger -= step
@@ -270,6 +336,39 @@ export function createRoute(s, emit, hit, end, step, saved) {
       return
     }
     const boss = e.kind === 'boss'
+    if (boss && e.hp < e.max * 0.5 && !e.rage) {
+      e.rage = true
+      e.windup = e.charge = 0
+      e.age = 0
+      e.nextLeap = 0
+      s.lightning = 0.38
+      emit('rage')
+    }
+    if (e.rage) {
+      e.nextLeap -= step
+      if (e.nextLeap <= 0) {
+        e.jump = 1.45
+        e.nextLeap = 5.2
+        e.takeoff = e.z
+        e.from = e.x
+        e.land = e.x > 0 ? -1.1 : 1.1
+        e.windup = e.charge = e.age = 0
+        emit('leap')
+      }
+      if (e.jump > 0) {
+        e.jump = Math.max(0, e.jump - step)
+        const u = 1 - e.jump / 1.45
+        e.lift = 2.65 * Math.sin(Math.PI * u)
+        e.x = e.from + (e.land - e.from) * u
+        e.z = e.takeoff + (p.z - 3 - e.takeoff) * u - 7 * Math.sin(Math.PI * u)
+        if (!e.jump) {
+          s.blast = 0.36
+          if (Math.abs(p.x - e.land) < 0.82) hurt(19)
+          emit('slam')
+        }
+        return
+      }
+    }
     const xGoal = s.chapter === 3 ? -0.64 : p.x
     const zGoal = s.chapter === 3 ? -4.7 : p.z - (boss ? 2 : 1.15)
     const distance = zGoal - e.z
@@ -281,9 +380,17 @@ export function createRoute(s, emit, hit, end, step, saved) {
     e.x +=
       Math.min(1, step * (distance < 2 ? 4 : 1.55)) *
       ((distance > 2 ? weaving : xGoal) - e.x)
-    if (boss && e.age > 5.5 && !e.windup && !e.charge) {
+    if (e.evade > 1.53) e.x += (e.dodge * lane - e.x) * 0.21
+    if (
+      boss &&
+      (e.age > (e.rage ? 2.65 : 5.5) ||
+        (!e.rage && !e.charged && e.hp < e.max * 0.8)) &&
+      !e.windup &&
+      !e.charge
+    ) {
       e.interrupt = 0
-      e.windup = 1.75
+      e.charged = true
+      e.windup = e.rage ? 0.85 : 1.75
       emit('charge')
     }
     if (e.windup > 0) {
@@ -307,7 +414,18 @@ export function createRoute(s, emit, hit, end, step, saved) {
               : e.speed * (0.9 + 0.25 * Math.sin(e.age * 4 + e.id))),
       )
     e.charge = Math.max(0, e.charge - step)
-    if (distance <= 0.01) {
+    // Passing an attacker on the other side of the roof evades the swing.
+    if (distance < -0.22 && s.chapter !== 3) {
+      e.z = Math.min(e.z, p.z - 0.68)
+      if (Math.abs(e.x - p.x) > 0.78) {
+        e.swing = 0
+        e.stagger = 0.46
+        e.z = p.z - 1.85
+        e.charge = e.age = 0
+        return
+      }
+    }
+    if (distance <= 0.01 && Math.abs(e.x - xGoal) < (boss ? 1.1 : 0.72)) {
       e.swing += step
       if (e.swing > 0.46) {
         if (s.chapter === 3) {
@@ -322,17 +440,85 @@ export function createRoute(s, emit, hit, end, step, saved) {
     } else e.swing = 0
   }
   function update() {
+    if (s.opening) {
+      s.clock += step
+      const e = s.enemies[0]
+      if (e.hp) {
+        e.flash = Math.max(0, e.flash - step)
+        e.z =
+          -5.68 + 0.43 * Math.sin((Math.min(1, s.clock * 2.6) * Math.PI) / 2)
+        e.swing = 0.45 * Math.sin(s.clock * 4) ** 2
+        if (!e.slammed && s.clock > 0.34) {
+          e.slammed = true
+          emit('slam')
+          s.blast = 0.27
+        }
+      } else move(e)
+      s.blast = Math.max(0, s.blast - step)
+      if (s.clock >= 3) {
+        s.opening = false
+        const saved = e.hp === 0
+        start(0)
+        if (saved) {
+          s.reserve++
+          emit('saved')
+        }
+      }
+      return
+    }
+    // A push through the swarm can bypass the second half of the roof.
+    if (s.hatch && p.z < -8.4 && Math.abs(p.x) < 0.86) return cleared()
+    // Repair alongside Rafiq to skip the final pack. Leaving pauses the repair.
+    if (
+      s.chapter === 3 &&
+      !s.repaired &&
+      Math.hypot(p.x - s.runner.x, p.z - s.runner.z) < 1.55
+    ) {
+      s.repair = Math.min(1, s.repair + step / 6)
+      if (s.repair === 1) {
+        s.repaired = true
+        s.engineer = Math.min(100, s.engineer + 35)
+        emit('fixed')
+      }
+    }
+    conduct(s, hit, step)
+    for (let i = s.drops.length - 1; i >= 0; i--) {
+      const d = s.drops[i]
+      d.life -= step
+      if (Math.hypot(d.x - p.x, d.z - p.z) < 1.05) {
+        s.reserve += 2
+        emit('shells')
+      } else if (d.life > 0) continue
+      s.drops.splice(i, 1)
+    }
     if (s.kit && Math.hypot(p.x - s.kit.x, p.z - s.kit.z) < 0.92) {
       p.hp = Math.min(p.max, p.hp + 25)
       s.ammo.carbine = s.mag
       s.brake = 0
+      s.reserve += 3
       s.kit = null
       emit('kit')
     }
     s.clock += step
     s.arenaTime += step
+    if (s.clock >= s.passAt) {
+      s.passAt += 22 + Math.floor(rand() * 7)
+      s.passing = 3.7
+      emit('pass')
+    }
+    if (s.passing > 0) s.passing = Math.max(0, s.passing - step)
+    if (
+      ((s.chapter === 1 && s.signal < 3) || s.boss?.rage) &&
+      s.clock % 4.7 < step
+    ) {
+      s.lightning = 0.31
+      emit('thunder')
+      for (const e of s.enemies)
+        if (e.hp && !e.stagger && !e.enter && p.z - e.z > 3.6) e.z += 1.5
+    }
     s.brake = Math.max(0, s.brake - step * s.brakeSpeed)
-    for (const key of ['shock', 'damage']) s[key] = Math.max(0, s[key] - step)
+    for (const key of ['shock', 'damage', 'lightning', 'blast'])
+      s[key] = Math.max(0, s[key] - step)
     if (s.elapsed - s.lastKill > 2.4) s.chain = 0
     if (s.chapter === 5) {
       const remaining = 7.5 - (s.clock % 7.5)
@@ -342,14 +528,14 @@ export function createRoute(s, emit, hit, end, step, saved) {
       }
       if (remaining > 7 && s.arm > 0 && p.x * s.safeLane < 0.3) hurt(32)
       s.arm = remaining < 2.9 ? remaining : 0
-      if (s.clock >= s.stage.duration) return cleared()
+      if (s.clock >= s.stage.duration && s.phase !== 'lost') return cleared()
     }
     if (s.chapter === 2) {
       const next = 10 - (s.clock % 10)
       if (next < 2.35 && s.beam === 0) emit('duck')
       if (next > 9 && s.beam > 0 && p.y > 1.26) hurt(26)
       s.beam = next < 2.35 ? next : 0
-      if (s.clock >= s.stage.duration) return cleared()
+      if (s.clock >= s.stage.duration && s.phase !== 'lost') return cleared()
     }
     for (const e of s.enemies) {
       move(e)
@@ -378,7 +564,7 @@ export function createRoute(s, emit, hit, end, step, saved) {
       }
     } else if (s.enemies.every((e) => e.fall === 1)) {
       if (s.chapter === 1 && s.signal < s.wave) return
-      if (s.wave === s.stage.waves) return cleared()
+      if (s.wave >= s.stage.waves - (s.repaired ? 1 : 0)) return cleared()
       s.wave++
       startPack()
     }

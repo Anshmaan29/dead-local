@@ -245,8 +245,12 @@ export function createLocalTrain(root, halo) {
         ? -27 + intro * 4.45
         : s.preview
           ? -12 + Math.sin(t * 0.39) * 2
-          : ((t * (s.chapter === 5 ? 23 : 16)) % 266) - 90
-    train.visible = !!motion || !!s.preview || intro != null
+          : s.passing > 0
+            ? (3.7 - s.passing) * 44 - 54
+            : -210
+    train.position.y = s.roof ? -0.86 : 2.35
+    train.position.x = 3.88
+    train.visible = (!!motion && s.passing > 0) || !!s.preview || intro != null
     arm.visible = s.arm > 0
     if (arm.visible)
       arm.position.set(-s.safeLane * 1.42, 0, s.player.z - s.arm * 12)

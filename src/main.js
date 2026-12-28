@@ -1,4 +1,3 @@
-import { openingFrame, length as introDuration } from './graphics/prologue.js'
 import { createController } from './interface/controller.js'
 import { score, campaign, mumbai, nightService } from './core/mission.js'
 import '@fontsource/barlow-condensed/600.css'
@@ -20,9 +19,17 @@ let game,
   mode = 'title',
   last = 0,
   acc = 0
-let assist = false
+const touch = matchMedia('(pointer: coarse)')
+let assist = touch.matches
 let fireTouch = null,
-  sprintTouch = null
+  moveTouch = null,
+  lookTouch = null
+let yaw = 0,
+  pitch = 0,
+  freeze = 0,
+  cut = 0
+const locked = () => document.pointerLockElement === canvas
+const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 let firing = null,
   aiming = false,
   duck = false
@@ -87,8 +94,13 @@ try {
 } catch {}
 function clearControls() {
   keys.clear()
-  firing = fireTouch = sprintTouch = null
-  for (const id of ['fire', 'sprint']) $(id).classList.remove('pressed')
+  firing = fireTouch = moveTouch = lookTouch = null
+  $('fire').classList.remove('pressed')
+  $('pad').removeAttribute('style')
+  $('pad').firstElementChild.style.transform = ''
+  $('pad').classList.remove('running')
+  $('ads').setAttribute('aria-pressed', 'false')
+  if (locked() && mode !== 'play') document.exitPointerLock()
   pad.x = pad.z = 0
   aiming = duck = false
 }
@@ -103,10 +115,10 @@ function otherModes() {
   $('quick').hidden = $('night').hidden = false
 }
 function pause() {
-  if (mode === 'intro') {
-    $('cinema').hidden = true
+  if (mode === 'ready') {
+    $('engage').hidden = true
+    game.state.idle = 0
     mode = 'play'
-    audio.play('stage', 0)
   }
   if (mode !== 'play' || game.state.phase === 'escape') return
   mode = 'pause'
@@ -116,7 +128,7 @@ function pause() {
   menu('PAUSED', game.state.stage?.brief || 'The train is waiting.', 'Resume')
   otherModes()
 }
-function act(type) {
+function act(type, point = aim) {
   if (mode !== 'play') return
   if (type === 'duck') {
     duck = !duck
@@ -124,12 +136,17 @@ function act(type) {
   }
   if (type === 'focus') {
     aiming = !aiming
+    $('ads').setAttribute('aria-pressed', String(aiming))
     return
   }
   if (type === 'fire' && (game.state.cooldown || game.state.reload)) return
+  if (type === 'fire') {
+    $('marker').style.left = (point.x + 1) * 50 + '%'
+    $('marker').style.top = (1 - point.y) * 50 + '%'
+  }
   game.action(
     type,
-    type === 'fire' ? view.aim(aim.x, aim.y, assist) : undefined,
+    type === 'fire' ? view.aim(point.x, point.y, assist) : undefined,
   )
 }
 function setAim(x, y) {
@@ -138,36 +155,135 @@ function setAim(x, y) {
   $('cross').style.left = (x + 1) * 50 + '%'
   $('cross').style.top = (1 - y) * 50 + '%'
 }
-function pointer(e) {
-  if (
-    mode !== 'play' ||
-    (e.pointerType === 'mouse' && firing !== null && e.pointerId !== firing)
-  )
-    return
-  assist = e.pointerType !== 'mouse'
+function turn(dx, dy, mobile) {
+  const sensitivity =
+    (mobile ? 1.48 / Math.min(innerHeight, innerWidth) : 0.00215) *
+    (aiming ? 0.56 : 1)
+  yaw = Math.max(-1.5, Math.min(1.5, yaw - dx * sensitivity))
+  pitch = Math.max(-1.12, Math.min(0.92, pitch - dy * sensitivity))
+}
+function startDrag(e) {
+  e.currentTarget.setPointerCapture(e.pointerId)
+  assist = true
+  setAim(0, 0)
+  return {
+    id: e.pointerId,
+    x: e.clientX,
+    y: e.clientY,
+    start: e.timeStamp,
+    travel: 0,
+  }
+}
+function drag(e) {
+  if (mode !== 'play') return
+  const finger = fireTouch?.id === e.pointerId ? fireTouch : lookTouch
+  if (!finger || finger.id !== e.pointerId) return
+  const dx = e.clientX - finger.x,
+    dy = e.clientY - finger.y
+  finger.travel += Math.hypot(dx, dy)
+  finger.x = e.clientX
+  finger.y = e.clientY
+  turn(dx, dy, true)
+}
+function mouseAim(e) {
+  assist = false
+  if (locked()) return setAim(0, 0)
   setAim((e.clientX / innerWidth) * 2 - 1, 1 - (e.clientY / innerHeight) * 2)
 }
-canvas.onpointermove = pointer
-canvas.onpointerdown = (e) => {
+canvas.onpointermove = (e) => {
   if (mode !== 'play') return
-  pointer(e)
+  if (e.pointerType !== 'mouse') return drag(e)
+  mouseAim(e)
+  if (locked()) turn(e.movementX, e.movementY, false)
+}
+canvas.onpointerdown = (e) => {
+  if (mode === 'ready') {
+    assist = e.pointerType !== 'mouse'
+    engage()
+    return
+  }
+  if (mode !== 'play') return
+  if (e.pointerType !== 'mouse') {
+    const side = document.body.classList.contains('pad-right')
+      ? innerWidth - e.clientX
+      : e.clientX
+    if (
+      !game.state.opening &&
+      side < innerWidth * 0.37 &&
+      e.clientY > innerHeight * 0.55 &&
+      !moveTouch
+    )
+      return startStick(e)
+    if (!lookTouch) lookTouch = startDrag(e)
+    return
+  }
+  mouseAim(e)
   if (e.button === 2) {
     aiming = true
     return
   }
   if (e.button !== 0) return
-  canvas.setPointerCapture(e.pointerId)
-  if (fireTouch !== null && e.pointerType !== 'mouse') return
+  if (!locked()) canvas.setPointerCapture(e.pointerId)
   firing = e.pointerId
   act('fire')
 }
+// A mouse chord only produces pointerdown for its first button. Read the
+// bitmask too so holding ADS and pulling the trigger works in either order.
+canvas.addEventListener('mousedown', (e) => {
+  if (mode !== 'play' || !(e.buttons & 2)) return
+  aiming = true
+  if (e.button === 0 && firing === null) {
+    firing = 'mouse'
+    act('fire')
+  }
+})
+addEventListener('mouseup', (e) => {
+  if (e.button === 0) firing = null
+  if (e.button === 2) aiming = false
+})
 canvas.oncontextmenu = (e) => e.preventDefault()
 function release(e) {
-  if (e.button === 2) aiming = false
-  if (e.pointerId === firing) firing = null
+  if (e.pointerType === 'mouse' && e.type === 'pointercancel') aiming = false
+  if (e.pointerId === firing && e.button !== 2) firing = null
+  if (e.pointerId === lookTouch?.id) {
+    // A tap is a deliberate shot. A swipe never spends a round.
+    if (
+      e.type === 'pointerup' &&
+      lookTouch.travel < 8 &&
+      e.timeStamp - lookTouch.start < 245 &&
+      !fireTouch
+    ) {
+      act('fire', {
+        x: (e.clientX / innerWidth) * 2 - 1,
+        y: 1 - (e.clientY / innerHeight) * 2,
+      })
+    }
+    lookTouch = null
+  }
+  if (e.pointerId === fireTouch?.id) {
+    fireTouch = null
+    $('fire').classList.remove('pressed')
+  }
+  if (e.pointerId === moveTouch?.id) {
+    moveTouch = null
+    pad.x = pad.z = 0
+    stick.removeAttribute('style')
+    stick.firstElementChild.style.transform = ''
+    stick.classList.remove('running')
+  }
 }
-addEventListener('pointerup', release)
-addEventListener('pointercancel', release)
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  addEventListener(type, release)
+function lockMouse() {
+  if (locked()) return document.exitPointerLock()
+  canvas.requestPointerLock?.()?.catch(() => feedback('unlock'))
+}
+document.addEventListener('pointerlockchange', () => {
+  firing = null
+  aiming = false
+  setAim(0, 0)
+  if (!locked() && mode === 'play') pause()
+})
 $('sound').onclick = (e) => {
   audio.toggle()
   e.currentTarget.blur()
@@ -180,60 +296,48 @@ for (const btn of document.querySelectorAll('[data-action]'))
   }
 const fireButton = $('fire')
 fireButton.onpointerdown = (e) => {
-  if (mode !== 'play' || fireTouch !== null) return
+  if (mode !== 'play' || fireTouch) return
   e.preventDefault()
-  fireTouch = e.pointerId
-  fireButton.setPointerCapture(e.pointerId)
+  fireTouch = startDrag(e)
   fireButton.classList.add('pressed')
-  assist = true
   act('fire')
 }
-fireButton.onlostpointercapture = (e) => {
-  if (fireTouch === e.pointerId) fireTouch = null
-  fireButton.classList.remove('pressed')
-}
-const sprintButton = $('sprint')
-sprintButton.onpointerdown = (e) => {
-  if (mode !== 'play' || sprintTouch !== null) return
-  e.preventDefault()
-  sprintTouch = e.pointerId
-  sprintButton.setPointerCapture(e.pointerId)
-  sprintButton.classList.add('pressed')
-}
-sprintButton.onlostpointercapture = (e) => {
-  if (sprintTouch === e.pointerId) sprintTouch = null
-  sprintButton.classList.remove('pressed')
-}
+fireButton.onpointermove = drag
 const stick = $('pad')
-function moveStick(e) {
-  if (!stick.hasPointerCapture(e.pointerId)) return
-  const r = stick.getBoundingClientRect()
-  pad.x = Math.max(-1, Math.min(1, (2 * (e.clientX - r.left)) / r.width - 1))
-  pad.z = Math.max(-1, Math.min(1, (2 * (e.clientY - r.top)) / r.height - 1))
-  const length = Math.hypot(pad.x, pad.z)
-  if (length < 0.12) pad.x = pad.z = 0
-  else if (length > 1) {
-    pad.x /= length
-    pad.z /= length
-  }
-  stick.firstElementChild.style.transform = `translate(${pad.x * 22}px, ${pad.z * 22}px)`
-}
-stick.onpointerdown = (e) => {
+function startStick(e) {
+  if (mode !== 'play' || moveTouch) return
+  e.preventDefault()
   stick.setPointerCapture(e.pointerId)
-  moveStick(e)
+  const r = stick.getBoundingClientRect()
+  moveTouch = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  stick.style.transform =
+    'translate(' +
+    (e.clientX - r.left - r.width / 2) +
+    'px,' +
+    (e.clientY - r.top - r.height / 2) +
+    'px)'
 }
-stick.onpointermove = moveStick
-stick.onlostpointercapture = () => {
-  pad.x = pad.z = 0
-  stick.firstElementChild.style.transform = ''
+stick.onpointerdown = startStick
+stick.onpointermove = (e) => {
+  if (moveTouch?.id !== e.pointerId) return
+  const x = e.clientX - moveTouch.x,
+    z = e.clientY - moveTouch.y
+  const distance = Math.hypot(x, z)
+  const power = Math.min(1, Math.max(0, (distance - 5) / 34))
+  pad.x = (x * power) / (distance || 1)
+  pad.z = (z * power) / (distance || 1)
+  stick.firstElementChild.style.transform =
+    'translate(' + pad.x * 29 + 'px,' + pad.z * 29 + 'px)'
+  stick.classList.toggle('running', power === 1)
 }
 addEventListener('keydown', (e) => {
-  if (mode === 'intro' && ['Escape', 'Space', 'Enter'].includes(e.code)) {
+  if (mode === 'ready' && ['Enter', 'Space'].includes(e.code)) {
     e.preventDefault()
-    finishIntro()
+    engage()
     return
   }
   if (mode !== 'play' || e.repeat) return
+  if (e.code === 'KeyM') return lockMouse()
   keys.add(e.code)
   if (e.code === 'Escape') pause()
   const cmd = {
@@ -251,19 +355,40 @@ addEventListener('keydown', (e) => {
   }
 })
 addEventListener('keyup', (e) => keys.delete(e.code))
-addEventListener('blur', pause)
+addEventListener('blur', () => {
+  if (mode !== 'ready') pause()
+})
+window.screen.orientation?.addEventListener('change', () => {
+  if (mode === 'play') clearControls()
+})
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) pause()
+  if (document.hidden && mode !== 'ready') pause()
 })
 function event(name, data) {
   controller.shake(name, data)
   feedback(name, data)
   audio.play(name, data)
-  if (name === 'stage') clearControls()
-  if (name === 'rescue') {
-    firing = null
-    duck = aiming = false
+  if (name === 'critical' || (name === 'shot' && data === 'shotgun'))
+    freeze = 0.035
+  if (name === 'cut' && !reduced.matches) cut = 0.35
+  if (name === 'stage' || name === 'rescue') {
+    clearControls()
+    yaw = pitch = 0
+    setAim(0, 0)
   }
+}
+function engage() {
+  if (mode !== 'ready') return
+  game.state.idle = 0
+  audio.unlock()
+  audio.play('stage', 0)
+  audio.play('cover')
+  audio.play('snarl', 0.2)
+  $('engage').hidden = true
+  mode = 'play'
+  act('fire')
+  last = performance.now()
+  acc = 0
 }
 function enter() {
   applyProfile()
@@ -281,49 +406,25 @@ function enter() {
   acc = 0
   mode = 'play'
 }
-let introTime = 0
-function finishIntro() {
-  if (mode !== 'intro') return
-  $('cinema').hidden = true
-  audio.play('stage', 0)
-  enter()
-}
-$('skip').onclick = finishIntro
-function begin(selected, saved) {
-  const intro =
-    selected === campaign &&
-    !saved?.chapter &&
-    mode !== 'result' &&
-    !matchMedia('(prefers-reduced-motion: reduce)').matches
-  audio.unlock()
+function begin(selected, saved, ready = false) {
+  if (!ready) audio.unlock()
   mission = selected
   game?.dispose()
-  game = createGame(
-    intro
-      ? (name, data) => {
-          if (name !== 'stage' || data !== 0) event(name, data)
-        }
-      : event,
-    mission,
-    saved,
-  )
+  yaw = pitch = cut = freeze = 0
+  const opening = selected === campaign && !saved?.chapter && mode !== 'result'
+  game = createGame(event, mission, opening ? { opening: true } : saved)
   if (mission === campaign) {
     checkpoint = game.state.checkpoint
     save(checkpoint)
   }
-  applyProfile()
-  if (intro) {
-    clearControls()
-    $('screen').hidden = $('hud').hidden = true
-    $('cinema').hidden = false
-    $('caption').textContent = ''
-    introTime = 0
-    mode = 'intro'
-    last = performance.now()
-    audio.play('intro')
-    view.draw(openingFrame(game.state, 0))
-  } else enter()
+  enter()
+  if (ready) {
+    mode = 'ready'
+    $('engage').hidden = false
+    $('engage').focus({ preventScroll: true })
+  } else if (opening) audio.play('stage', 0)
 }
+$('engage').onclick = engage
 function options(s) {
   mode = 'supply'
   clearControls()
@@ -367,6 +468,7 @@ function options(s) {
 }
 function finish(s) {
   mode = 'result'
+  clearControls()
   audio.play('stop')
   const won = s.phase === 'won'
   let result = s.reason
@@ -413,8 +515,8 @@ function gamepadInput(now) {
   $('gamepad').hidden = !input.connected
   if (input.disconnected) pause()
   if (!input.connected || document.hidden) return input
-  if (mode === 'intro') {
-    if (pressed[0] || pressed[9]) finishIntro()
+  if (mode === 'ready') {
+    if (pressed[0] || pressed[9]) engage()
     return input
   }
   if (mode !== 'play') {
@@ -454,32 +556,12 @@ function loop(now) {
   requestAnimationFrame(loop)
   const input = gamepadInput(now)
   const s = game.state
-  if (mode === 'intro') {
-    const t = introTime
-    introTime += Math.max(0, (now - last) / 1000)
-    last = now
-    if (introTime >= introDuration) {
-      finishIntro()
-      return
+  if (mode === 'ready') {
+    if (now - last >= 50) {
+      last = now
+      s.idle = now / 1000
+      view.draw(s)
     }
-    if (t < 3.3 && introTime >= 3.3) audio.play('horn')
-    if (t < 9.55 && introTime >= 9.55) audio.play('blackout')
-    if (t < 11.8 && introTime >= 11.8) audio.play('snarl', 0)
-    $('caption').textContent =
-      t < 0.8
-        ? ''
-        : t < 5.35
-          ? '23:47   /   ' + s.profile.city.toUpperCase() + '   ·   LAST LOCAL'
-          : t < 6.4
-            ? ''
-            : t < 9.5
-              ? 'Control, someone’s still in coach nine.'
-              : t < 12.45
-                ? 'Lock the door!'
-                : t < 13.3
-                  ? ''
-                  : 'Reach coach nine. Bring them back.'
-    view.draw(openingFrame(s, introTime))
     return
   }
   if (mode === 'title') {
@@ -491,14 +573,38 @@ function loop(now) {
     return
   }
   if (mode !== 'play') return
-  acc += Math.min(0.15, (now - last) / 1000)
+  let dt = Math.min(0.15, Math.max(0, (now - last) / 1000))
+  const held = Math.min(freeze, dt)
+  freeze -= held
+  dt -= held
+  const slowed = Math.min(cut, dt)
+  cut -= slowed
+  s.cut = cut
+  acc += dt - slowed * 0.65
+  const tracking = s.enemies.some((e) => e.hp && e.kind === 'runner')
+    ? view.tracking(aim.x, aim.y)
+    : -1
+  if (assist && (fireTouch || lookTouch) && !s.opening && !aiming) {
+    const correction = view.magnet()
+    if (correction) turn(correction.x * dt * 4, correction.y * dt * 4, true)
+  }
   last = now
   while (acc >= step) {
     s.aimX = aim.x
     s.aimY = aim.y
     s.aiming += ((aiming || input.down[6] ? 1 : 0) - s.aiming) * 0.19
-    s.lookX = s.lookX * 0.92 - aim.x * 0.00672
-    s.lookY = s.lookY * 0.92 + aim.y * 0.00536
+    const fps = locked() || assist
+    s.lookX += ((fps ? yaw : -aim.x * 0.084) - s.lookX) * (fps ? 0.64 : 0.08)
+    s.lookY += ((fps ? pitch : aim.y * 0.067) - s.lookY) * (fps ? 0.64 : 0.08)
+    if (
+      assist &&
+      !s.reload &&
+      !s.cooldown &&
+      !s.ammo[s.weapon] &&
+      s.phase === 'defend' &&
+      (s.weapon !== 'shotgun' || s.reserve)
+    )
+      act('reload')
     if (
       (firing !== null || fireTouch !== null || input.down[7]) &&
       s.weapon === 'carbine' &&
@@ -509,7 +615,11 @@ function loop(now) {
     game.update({
       x: pad.x || input.axes[0] || keys.has('KeyD') - keys.has('KeyA'),
       z: pad.z || input.axes[1] || keys.has('KeyS') - keys.has('KeyW'),
-      sprint: keys.has('ShiftLeft') || input.down[10] || sprintTouch !== null,
+      tracking,
+      sprint:
+        keys.has('ShiftLeft') ||
+        input.down[10] ||
+        Math.hypot(pad.x, pad.z) > 0.98,
       crouch: keys.has('KeyC') || duck,
     })
     acc -= step
@@ -539,9 +649,11 @@ async function boot() {
   $('start').onclick = () => {
     if (mode === 'pause') {
       audio.unlock()
+      if (game.state.stage) audio.play('stage', game.state.chapter)
       enter()
     } else begin(mission, mission === campaign ? checkpoint : null)
   }
+  if (!checkpoint?.chapter) begin(campaign, null, true)
   requestAnimationFrame(loop)
 }
 boot().catch((error) => {

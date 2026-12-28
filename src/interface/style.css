@@ -166,7 +166,7 @@ p,
 #hand,
 #pad,
 #fire,
-#sprint {
+#ads {
   display: none;
 }
 #supply {
@@ -336,46 +336,6 @@ progress {
     display: block;
     font-size: 16px;
   }
-  #pad {
-    position: absolute;
-    bottom: 3svh;
-    left: 3vw;
-    display: grid;
-    place-items: center;
-    background: #06131b66;
-    border: 1px solid #fff6;
-    color: #fffb;
-    font-size: 36px;
-    border-radius: 50%;
-    width: clamp(80px, 16vmin, 128px);
-    aspect-ratio: 1;
-    touch-action: none;
-  }
-  .pad-right #pad {
-    left: auto;
-    right: 3vw;
-  }
-  .bottom {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 8px;
-  }
-  .pad-right .bottom {
-    align-items: flex-start;
-  }
-  .actions {
-    max-width: calc(93vw - 92px);
-    flex-wrap: wrap;
-    justify-content: flex-end;
-  }
-  .pad-right .actions {
-    justify-content: flex-start;
-  }
-  .actions button {
-    min-width: 52px;
-    font-size: 14px;
-    padding: 7px;
-  }
   #message {
     bottom: 30%;
   }
@@ -542,38 +502,6 @@ button:focus-visible {
   }
 }
 
-#cinema {
-  position: fixed;
-  inset: 0;
-  box-shadow:
-    inset 0 8vh black,
-    inset 0 -8vh black;
-  display: grid;
-  align-items: end;
-  justify-items: center;
-}
-#caption {
-  font-size: clamp(20px, 3.4vh, 36px);
-  margin: 0 20px 12vh;
-  letter-spacing: 0.035em;
-  text-align: center;
-  text-shadow:
-    0 2px 4px black,
-    0 1px 14px black;
-}
-#skip {
-  position: absolute;
-  bottom: 1.4vh;
-  right: 3vw;
-  background: #0009;
-  font-size: 15px;
-  min-height: 38px;
-  padding: 7px 14px;
-}
-#cinema:not([hidden]) ~ #sound {
-  top: 1vh;
-}
-
 #profile {
   display: flex;
   align-items: end;
@@ -660,58 +588,421 @@ button:focus-visible {
   }
 }
 
+body {
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+#engage {
+  position: fixed;
+  left: 50%;
+  translate: -50%;
+  bottom: 22%;
+  z-index: 4;
+  background: #ffbf54;
+  color: #10191d;
+  border: none;
+  padding: 10px 24px;
+  font-size: 22px;
+  font-weight: 900;
+  white-space: nowrap;
+  box-shadow: 0 3px 24px #0009;
+}
+#engage small {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+}
+#radio {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  bottom: 23%;
+  background: #030a10cc;
+  padding: 5px 12px;
+  font-size: clamp(17px, 2vw, 23px);
+  text-transform: none;
+  letter-spacing: 0.01em;
+  max-width: 82%;
+  width: max-content;
+  text-align: center;
+}
+#radio:empty,
+#hud.opening .actions,
+#hud.opening #pad,
+#hud.opening #ads,
+body:has(#engage:not([hidden])) #hud #fire {
+  display: none;
+}
+#marker {
+  position: absolute;
+  translate: -50% -50%;
+  width: 28px;
+  height: 28px;
+  opacity: 0;
+  color: white;
+  background:
+    linear-gradient(
+      45deg,
+      transparent 46%,
+      currentColor 47% 53%,
+      transparent 54%
+    ),
+    linear-gradient(
+      -45deg,
+      transparent 46%,
+      currentColor 47% 53%,
+      transparent 54%
+    );
+  mask: radial-gradient(
+    circle,
+    transparent 6px,
+    black 7px 14px,
+    transparent 15px
+  );
+}
+#marker.critical {
+  color: #ff2346;
+  width: 34px;
+  height: 34px;
+}
+#marker.shatter {
+  color: #ffc15e;
+  rotate: 25deg;
+  border: 3px dashed;
+}
+#cross {
+  width: 14px;
+  height: 14px;
+  background: #fff3;
+}
+#cross:after,
+#cross:before {
+  inset: 5px 3px;
+}
+#hud.cut {
+  box-shadow: inset 0 0 80px #ff983437;
+}
 @media (pointer: coarse), (max-width: 700px) {
+  #hud {
+    --left: max(16px, env(safe-area-inset-left));
+    --right: max(16px, env(safe-area-inset-right));
+    --base: max(12px, env(safe-area-inset-bottom));
+    --edge: max(var(--right), var(--left));
+    font-size: 17px;
+  }
+  .top {
+    left: var(--left);
+    right: var(--right);
+    top: max(7px, env(safe-area-inset-top));
+    gap: 8px;
+  }
+  #pause {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: #061017a8;
+  }
+  #hud:not([hidden]) ~ #sound {
+    display: none;
+  }
+  .bottom,
+  .actions {
+    display: contents;
+  }
+  #status {
+    position: absolute;
+    top: 60px;
+    left: var(--left);
+    font-size: 16px;
+  }
+  #pad,
   #fire,
-  #sprint {
+  #ads,
+  .actions button {
     position: absolute;
     display: grid;
     place-items: center;
-    touch-action: none;
     border-radius: 50%;
-    font-weight: 900;
-    pointer-events: auto;
-  }
-  #fire {
-    right: 4vw;
-    bottom: calc(15svh + env(safe-area-inset-bottom));
-    width: 76px;
-    height: 76px;
-    background: #db7137bb;
-    border: 2px solid #ffdda0;
-    font-size: 19px;
-  }
-  #sprint {
-    left: 5vw;
-    bottom: calc(15svh + env(safe-area-inset-bottom));
-    width: 53px;
-    height: 53px;
-    background: #101f27cc;
-  }
-  .pad-right #fire {
-    right: auto;
-    left: 4vw;
-  }
-  .pad-right #sprint {
-    left: auto;
-    right: 5vw;
-  }
-  #fire.pressed,
-  #sprint.pressed {
-    background: #ffbe4c;
-    color: #081116;
+    touch-action: none;
+    padding: 0;
+    font-size: 14px;
+    letter-spacing: 0.015em;
+    width: 52px;
+    height: 52px;
+    min-width: 0;
+    min-height: 0;
+    background: #06101699;
+    color: #fff;
+    border: 1.5px solid #eafbff82;
+    text-shadow: 0 1px 4px black;
+    box-shadow: 0 1px 8px #0005;
+    -webkit-tap-highlight-color: transparent;
+    right: calc(var(--edge) + var(--x));
+    bottom: calc(var(--base) + var(--y));
   }
   #pad {
-    width: clamp(96px, 23vmin, 128px);
-    bottom: calc(3svh + env(safe-area-inset-bottom));
+    left: calc(var(--edge) + 24px);
+    right: auto;
+    --y: 30px;
+    width: 108px;
+    height: 108px;
+    background: #06101652;
+    border: 2px solid #fff5;
   }
-  .bottom {
-    bottom: calc(3svh + env(safe-area-inset-bottom));
+  #pad span {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    border: 1px solid #fffc;
+    background: #e6faff50;
   }
-  .actions {
-    max-width: calc(93vw - 112px);
+  #pad.running {
+    border-color: var(--amber);
   }
-  .actions button {
-    min-height: 44px;
-    min-width: 52px;
+  #pad:before {
+    content: '››';
+    position: absolute;
+    top: -30px;
+    rotate: -90deg;
+    font-size: 26px;
+    color: #fffc;
+  }
+  #pad.running:before {
+    color: var(--amber);
+  }
+  #fire {
+    --x: 32px;
+    --y: 53px;
+    width: 84px;
+    height: 84px;
+    align-content: center;
+    font-weight: 900;
+    letter-spacing: 0.09em;
+    background: #592909aa;
+    border: 2px solid var(--amber);
+    color: #ffecc6;
+  }
+  #fire svg {
+    width: 43px;
+    height: 43px;
+  }
+  #ads {
+    --x: 8px;
+    --y: 147px;
+  }
+  .actions [data-action='kick'] {
+    --x: 124px;
+    --y: 72px;
+  }
+  .actions [data-action='swap'] {
+    --x: 119px;
+    --y: 9px;
+    width: 76px;
+    border-radius: 28px;
+    height: 48px;
+  }
+  .actions [data-action='reload'] {
+    --x: 59px;
+    --y: 0px;
+    height: 48px;
+  }
+  .actions [data-action='lever'] {
+    --x: 114px;
+    --y: 0px;
+    width: 88px;
+    border-radius: 26px;
+  }
+  .actions [data-action='brake'] {
+    left: var(--edge);
+    right: auto;
+    --y: 156px;
+    border-color: #ff935f;
+  }
+  .actions [data-action='duck'] {
+    left: calc(var(--edge) + 145px);
+    right: auto;
+    --y: 36px;
+  }
+  .actions :is([data-action='lever'], [data-action='duck']),
+  #fire.pressed,
+  #ads[aria-pressed='true'],
+  .actions button:active {
+    background: var(--amber);
+    color: #081116;
+    text-shadow: none;
+  }
+  .pad-right #fire,
+  .pad-right #ads,
+  .pad-right .actions button {
+    left: calc(var(--edge) + var(--x));
+    right: auto;
+  }
+  .pad-right #pad {
+    left: auto;
+    right: calc(var(--edge) + 24px);
+  }
+  .pad-right .actions [data-action='brake'] {
+    left: auto;
+    right: var(--edge);
+  }
+  .pad-right .actions [data-action='duck'] {
+    left: auto;
+    right: calc(var(--edge) + 145px);
+  }
+  #radio,
+  #message {
+    font-size: 16px;
+    bottom: 25%;
+    max-width: 70vw;
+  }
+  #message {
+    bottom: 34%;
+    font-size: 15px;
+  }
+  #screen,
+  #supply {
+    overflow-y: auto;
+    touch-action: pan-y;
+    align-items: safe center;
+  }
+  #screen {
+    padding-top: max(14px, env(safe-area-inset-top));
+  }
+  #brief {
+    padding-bottom: var(--base, 12px);
+  }
+  #danger {
+    font-size: 21px;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #radio,
+  #message {
+    bottom: calc(var(--base) + 4px);
+    max-width: calc(100vw - 2 * var(--edge) - 390px);
+    line-height: 1.08;
+  }
+  #message {
+    bottom: 20%;
+    max-width: min(47vw,calc(100vw - 2 * var(--edge) - 360px));
+  }
+  #boss {
+    top: 14%;
+  }
+  #danger {
+    top: 25%;
+  }
+  #brief {
+    margin: auto 0;
+  }
+  #hand {
+    display: inline-block;
+  }
+  #engage {
+    bottom: 16%;
+  }
+  #supply h2 {
+    font-size: 36px;
+  }
+}
+@media (orientation: portrait) and (max-width: 700px) {
+  #status {
+    top: calc(92px + env(safe-area-inset-top));
+  }
+  #boss {
+    top: 18%;
+  }
+  #danger {
+    top: 25%;
+  }
+  #radio {
+    bottom: 32%;
+    max-width: 90vw;
+  }
+  #message {
+    bottom: 41%;
+  }
+  .actions [data-action='duck'] {
+    left: calc(var(--edge) + 60px);
+    --y: 163px;
+  }
+  .pad-right .actions [data-action='duck'] {
+    right: calc(var(--edge) + 60px);
+  }
+  #engage {
+    bottom: 18%;
+  }
+  #engage small:after {
+    content: ' · Best sideways';
+  }
+}
+#engage small {
+  color: #492b0c;
+}
+#engage:focus:not(:focus-visible) {
+  outline: none;
+}
+#engage:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  .top {
+    display: flex;
+    align-items: center;
+  }
+  #clock {
+    flex-shrink: 0;
+  }
+  #goal {
+    line-height: 1.08;
+    max-width: 47vw;
+  }
+  #status {
+    top: calc(53px + max(7px, env(safe-area-inset-top)));
+  }
+  #radio {
+    max-width: min(63vw, calc(100vw - 2 * var(--edge) - 390px));
+  }
+  #hud.opening #radio {
+    max-width: 70vw;
+  }
+  #danger {
+    top: 22%;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 350px) {
+  #hud {
+    --base: max(4px, env(safe-area-inset-bottom));
+  }
+  #status {
+    top: 53px;
+  }
+  #pad {
+    --y: 16px;
+  }
+  .actions [data-action='brake'] {
+    --y: 133px;
+  }
+  #ads {
+    --y: 135px;
+  }
+  #fire {
+    --y: 50px;
+    width: 76px;
+    height: 76px;
+  }
+  #hud #message {
+    bottom: 28%;
+  }
+  #radio {
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #marker {
+    transition: none;
   }
 }

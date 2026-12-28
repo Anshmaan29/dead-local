@@ -92,6 +92,7 @@ export function createAudio() {
     if (music.getAttribute('src')) music.play().catch(() => {})
   }
   function stopLoops(reset = false) {
+    if (window.speechSynthesis?.speaking) window.speechSynthesis.cancel()
     clearInterval(timer)
     timer = null
     if (ambience && context) {
@@ -166,6 +167,74 @@ export function createAudio() {
       }, 280)
     }
     switch (name) {
+      case 'cover': {
+        if (!window.speechSynthesis) break
+        const call = new SpeechSynthesisUtterance('जल्दी! गेट पे गोली मार!')
+        call.lang = 'hi-IN'
+        call.rate = 1.18
+        call.pitch = 0.92
+        window.speechSynthesis.speak(call)
+        break
+      }
+      case 'pass': {
+        const pan = context.createStereoPanner()
+        pan.pan.setValueAtTime(0.22, context.currentTime)
+        pan.pan.linearRampToValueAtTime(1, context.currentTime + 1.3)
+        pan.connect(master)
+        for (const f of [272, 407]) {
+          const horn = context.createOscillator(),
+            envelope = context.createGain(),
+            now = context.currentTime
+          horn.type = 'sawtooth'
+          horn.frequency.setValueAtTime(f, now)
+          horn.frequency.setValueAtTime(f, now + 1.05)
+          horn.frequency.exponentialRampToValueAtTime(f * 0.73, now + 1.38)
+          envelope.gain.setValueAtTime(0.009, now)
+          envelope.gain.exponentialRampToValueAtTime(0.12, now + 1.15)
+          envelope.gain.exponentialRampToValueAtTime(0.001, now + 2.72)
+          horn.connect(envelope).connect(pan)
+          horn.start(now)
+          horn.stop(now + 2.78)
+        }
+        noise(3.4, 0.25, 370, pan)
+        setTimeout(() => pan.disconnect(), 3500)
+        break
+      }
+      case 'rage':
+      case 'thunder':
+      case 'fuel':
+      case 'slam':
+        tone(105, 23, 0.74, 0.44)
+        noise(0.88, 0.4, 720)
+        noise(0.17, 0.36, 5100)
+        if (name === 'slam') tone(620, 110, 0.51, 0.16, 'sawtooth')
+        break
+      case 'leap':
+      case 'vault':
+        noise(0.34, 0.18, 1450)
+        tone(128, 52, 0.3, 0.14)
+        break
+      case 'cut':
+        tone(84, 39, 0.35, 0.21)
+        break
+      case 'frost':
+        noise(2.7, 0.37, 5400)
+        break
+      case 'arc':
+        noise(1.8, 0.31, 3300)
+        tone(128, 57, 1.7, 0.12, 'sawtooth')
+        break
+      case 'shield':
+        tone(1630, 820, 0.17, 0.14)
+        noise(0.16, 0.19, 4600)
+        break
+      case 'shatter':
+      case 'glass':
+        noise(0.49, 0.33, 9100)
+        for (const f of [2355, 3800, 5490, 6400])
+          tone(f, f * 0.62, 0.25 + Math.random() * 0.27, 0.04)
+        break
+      case 'shells':
       case 'kit':
         tone(420, 860, 0.16, 0.065)
         noise(0.22, 0.08, 2100)
@@ -215,6 +284,8 @@ export function createAudio() {
         tone(240, 31, 0.55, 0.26)
         break
       case 'critical':
+        noise(0.066, 0.28, 6100)
+        tone(214, 46, 0.095, 0.22)
         noise(0.16, 0.21, 470)
         tone(1700, 540, 0.1, 0.08)
         break

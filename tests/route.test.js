@@ -38,7 +38,12 @@ test('Full campaign, checkpoint gear, fuse locks, final separation', () => {
     }
     if (s.phase === 'defend' && !s.reload && !s.cooldown) {
       const enemy = s.enemies.filter((e) => e.hp).sort((a, b) => b.z - a.z)[0]
-      if (enemy) game.action('fire', { kind: 'enemy', id: enemy.id })
+      if (enemy)
+        game.action('fire', {
+          kind: 'enemy',
+          id: enemy.id,
+          leg: !!enemy.shield && !enemy.kneel,
+        })
       else if (s.chapter === 1 && s.signal < s.wave)
         game.action('fire', { kind: 'relay', id: s.signal })
     } else if (s.phase === 'rescue') {
@@ -118,7 +123,12 @@ test('Endless service branches, forces a fifth stop boss and continues', () => {
     if (!s.reload && !s.cooldown) {
       const enemy = s.enemies.filter((e) => e.hp).sort((a, b) => b.z - a.z)[0]
       if (enemy)
-        game.action('fire', { kind: 'enemy', id: enemy.id, head: true })
+        game.action('fire', {
+          kind: 'enemy',
+          id: enemy.id,
+          leg: !!enemy.shield && !enemy.kneel,
+          head: !enemy.shield || !!enemy.kneel,
+        })
       else if (s.chapter === 1 && s.signal < s.wave)
         game.action('fire', { kind: 'relay', id: s.signal })
     }

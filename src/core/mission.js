@@ -24,6 +24,7 @@ export function score(s) {
 export const route = [
   {
     name: 'Sea Link',
+    radio: '“Rafiq  /  My sister’s in coach nine. Take the roof.”',
     roof: true,
     goal: 'Clear the roof',
     waves: 4,
@@ -33,15 +34,17 @@ export const route = [
   },
   {
     name: 'Power cut',
+    radio: '“Rafiq  /  I can’t open nine until all three fuses are live.”',
     goal: 'Shoot the 3 flashing fuses',
     waves: 3,
     count: 6,
     interval: 1.15,
     brief:
-      'Inside the train, hit a flashing fuse between attacks to bring the lights back.',
+      'Hit each orange fuse. Shoot the red cylinder to freeze a rush or the blue box to electrify the puddle.',
   },
   {
     name: 'The viaduct',
+    radio: '“Control  /  Low bridges. Get down on my signal.”',
     roof: true,
     goal: 'Survive the crossing',
     duration: 55,
@@ -52,24 +55,27 @@ export const route = [
   },
   {
     name: 'Night shift',
+    radio: '“Rafiq  /  Cover me while I cut the coupling.”',
     goal: 'Protect the yellow vest',
     waves: 4,
     count: 7,
     interval: 1.12,
     brief:
-      'An engineer is fixing the coupling. Stop the infected before they reach him.',
+      'Keep Rafiq alive. Shoot below a steel shield to drop its carrier, then aim high.',
   },
   {
     name: 'The conductor',
+    radio: '“Rafiq  /  That’s our driver. He knows the brakes.”',
     roof: true,
     goal: 'Bring down the conductor',
     count: 6,
     interval: 2,
     brief:
-      'Watch for his charge. Use the brake, a kick or a burst to interrupt him.',
+      'Brake or shoot to stop his charge. When the lights go out, dodge his landing. Save a red tank for him.',
   },
   {
     name: 'Signal gantry',
+    radio: '“Control  /  You’re on the wrong track. Watch those arms!”',
     roof: true,
     duration: 55,
     interval: 1.28,
@@ -80,6 +86,7 @@ export const route = [
   },
   {
     name: 'Dead frequency',
+    radio: '“Meera  /  I can hear you! Kill the ones with the red throats.”',
     waves: 5,
     count: 8,
     interval: 1.18,
@@ -89,6 +96,7 @@ export const route = [
   },
   {
     name: 'Last local',
+    radio: '“Meera  /  I’ve got the spare vest. Ring the plate. I’ll run.”',
     goal: 'Clear the aisle',
     waves: 3,
     count: 8,

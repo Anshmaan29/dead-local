@@ -196,7 +196,7 @@ function fan(root, fixed, m, z) {
     const a = (i * Math.PI * 2) / 3
     const blade = rounded(
       rotor,
-      m.steel,
+      m.trim,
       Math.sin(a) * 0.19,
       0,
       Math.cos(a) * 0.19,
@@ -716,6 +716,26 @@ export function createTrain(front, rear, contact) {
   rounded(bogies, m.rubber, 0, -0.28, gateZ + 0.47, 0.42, 0.22, 0.13)
   batch(bogies)
 
+  const litter = group(front)
+  const paper = new T.MeshStandardMaterial({
+    color: 0x967e61,
+    side: T.DoubleSide,
+  })
+  for (let i = 0; i < 9; i++) {
+    const ticket = part(
+      litter,
+      paper,
+      Math.sin(i * 9) * 0.82,
+      0.009 + i * 0.001,
+      -0.85 - i * 0.41,
+      0.089,
+      0.16,
+      1,
+      sheet,
+    )
+    ticket.rotation.set(-axisZ, 0, i * 0.89)
+  }
+  batch(litter)
   const bag = group(rear)
   bag.userData.kind = 'bag'
   const canvas = new T.MeshStandardMaterial({
@@ -740,12 +760,25 @@ export function createTrain(front, rear, contact) {
       lamp.color
         .setHex(s.chapter === 6 ? 0x81cfff : 0xffd39a)
         .multiplyScalar(
-          (outage ? 0.22 : 2.7) *
+          (outage
+            ? 0.018 + motion * (s.lightning || 0) * 6
+            : s.opening
+              ? 1.4 + 1.1 * motion * Math.sin(clock * 21)
+              : 2.7) *
             (1 -
               motion *
                 0.31 *
                 Math.pow(Math.max(0, Math.sin(clock * 8.35)), 16)),
         )
+      door.position.z =
+        0.092 +
+        (s.opening
+          ? motion *
+            0.066 *
+            Math.sin(clock * 23) *
+            Math.min(1, (s.blast || 0) * 7)
+          : 0)
+      door.userData.targetable = !s.opening
       door.scale.x = 0.042 + 0.958 * s.gate
       latch.rotation.z = -0.57 * s.gate
       paint.emissiveIntensity =
@@ -759,6 +792,11 @@ export function createTrain(front, rear, contact) {
       gateLight.intensity = s.safe
         ? 1.35
         : 1.8 + motion * 0.35 * Math.sin(clock * 5.2)
+      if (s.shock > 0) {
+        const slide = 1 - s.shock / 0.65
+        litter.position.z = -5.5 * slide * (2 - slide)
+        litter.position.y = motion * Math.sin(slide * Math.PI) * 0.21
+      } else if (!s.brake) litter.position.set(0, 0, 0)
       bag.position.copy(s.bag.translation())
       bag.quaternion.copy(s.bag.rotation())
       for (const sway of handles) sway(clock, s.sway, motion)

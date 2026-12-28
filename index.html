@@ -12,12 +12,11 @@
   </head>
   <body>
     <canvas
-      aria-label="Defend the train. Aim at an infected commuter and tap to fire."
+      aria-label="Defend the train. Drag to aim. Drag the fire button to shoot."
     ></canvas>
-    <section id="cinema" hidden>
-      <div id="caption" aria-live="polite"></div>
-      <button id="skip">Skip intro ›</button>
-    </section>
+    <button id="engage" hidden>
+      Fire through the grille <small>Tap to cover Rafiq</small>
+    </button>
     <main id="screen">
       <div id="brief">
         <div class="route">
@@ -68,9 +67,9 @@
           pause
         </div>
         <div class="help">
-          Hold to fire · Right click to focus · WASD move<br />R reload · Q swap
-          · F kick · B brake · C duck · Space gate<br /><span
-            >Move with the pad · Drag on the scene to aim · Hold FIRE</span
+          Hold to fire · Right click to focus · WASD move · M mouse look<br />R
+          reload · Q swap · F kick · B brake · C duck · Space gate<br /><span
+            >Push stick to sprint · Swipe to look · Drag FIRE to shoot</span
           >
         </div>
         <button id="hand" type="button" aria-pressed="false">
@@ -109,10 +108,31 @@
           ><button data-action="lever" hidden>Gate</button>
         </div>
       </div>
-      <button id="fire" aria-label="Hold to fire">FIRE</button>
-      <button id="sprint" aria-label="Hold to sprint">RUN</button>
+      <button id="fire" aria-label="Hold to fire and drag to aim">
+        <svg
+          viewBox="0 0 48 48"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          aria-hidden="true"
+        >
+          <circle cx="24" cy="24" r="15" />
+          <path d="M24 2v14m0 16v14M2 24h14m16 0h14" />
+          <circle cx="24" cy="24" r="2" /></svg
+        >FIRE
+      </button>
+      <button
+        id="ads"
+        data-action="focus"
+        aria-label="Toggle zoom"
+        aria-pressed="false"
+      >
+        ADS
+      </button>
+      <div id="radio"></div>
+      <div id="marker" aria-hidden="true"></div>
       <div id="pad" aria-label="Movement pad">
-        <span aria-hidden="true">✥</span>
+        <span aria-hidden="true"></span>
       </div>
     </div>
     <button
