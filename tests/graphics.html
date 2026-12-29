@@ -40,18 +40,21 @@
       import { openingFrame } from '../src/graphics/prologue.js'
       await initPhysics()
       const view = createView(document.querySelector('canvas'))
+      await view.ready
       const output = document.querySelector('output')
       const setup = (chapter) =>
         createGame(undefined, campaign, { chapter, mods: [], seed: 0.362 })
       // Project objective centres using the starting lens, then fire the real mesh raycast.
-      function probe(x, y, depth) {
+      function probe(x, y, depth, extra = 0) {
         const pitch = 0.045
         const z = Math.cos(pitch) * depth - Math.sin(pitch) * (y - 1.58)
         const t = Math.min(
           1,
           Math.max(0, (innerWidth / innerHeight - 0.5) / 1.13),
         )
-        const f = Math.tan(((69 - 8 * t * t * (3 - 2 * t)) * Math.PI) / 360)
+        const f = Math.tan(
+          ((69 + extra - 8 * t * t * (3 - 2 * t)) * Math.PI) / 360,
+        )
         return view.aim(
           x / ((z * f * innerWidth) / innerHeight),
           (Math.sin(pitch) * depth + Math.cos(pitch) * (y - 1.58)) / (z * f),
@@ -75,6 +78,31 @@
       })
       output.value = 'Fuse 1, 2, 3 and plate · ' + results.join(' / ')
       test.dispose()
+      const { escapeRun } = await import('../src/core/escape.js')
+      const escape = createGame(undefined, escapeRun)
+      const s = escape.state
+      for (let coach = 0; coach < 2; coach++) {
+        const locks = s.locks
+        for (const [id, l] of locks.entries()) {
+          s.enemies = []
+          s.player.z = l.z + 5
+          s.sway = s.shock = s.recoil = s.cooldown = 0
+          view.draw(s)
+          const hit = probe(l.x, l.y, 5, 3)
+          output.value +=
+            ' · Lock ' +
+            coach +
+            '.' +
+            id +
+            ' ' +
+            (hit.kind === 'lock' && hit.id === id ? 'OK' : 'BLOCKED')
+          escape.action('fire', hit)
+        }
+        for (let n = 0; n < 200 && s.coach === coach; n++)
+          escape.update({ z: -1, sprint: true })
+      }
+      output.value += ' · ' + (s.coach === 2 ? 'Cab OK' : 'Jump failed')
+      escape.dispose()
       let game
       function show(i) {
         if (i === 10) {

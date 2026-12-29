@@ -254,6 +254,7 @@ export function createEncounters(scene, halo) {
     }
     const box = s.traps?.find((h) => h.type === 'arc')
     puddle.visible = !!box
+    if (box) puddle.position.z = box.z
     puddle.material.opacity = box?.time > 0 ? 0.79 : 0.14
     if (box && (!box.spent || box.time)) {
       arc(

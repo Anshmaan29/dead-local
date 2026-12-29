@@ -127,6 +127,7 @@ p,
 #start:focus-visible {
   background: white;
 }
+#rush,
 #night,
 #quick,
 #restart,
@@ -141,7 +142,7 @@ p,
   letter-spacing: 0.08em;
   text-shadow: 0 2px 5px #000;
 }
-:is(#night, #quick, #restart, #share, #hand, #sound):is(
+:is(#rush, #night, #quick, #restart, #share, #hand, #sound):is(
     :hover,
     :focus-visible
   ) {
@@ -886,7 +887,7 @@ body:has(#engage:not([hidden])) #hud #fire {
   }
   #message {
     bottom: 20%;
-    max-width: min(47vw,calc(100vw - 2 * var(--edge) - 360px));
+    max-width: min(47vw, calc(100vw - 2 * var(--edge) - 360px));
   }
   #boss {
     top: 14%;
@@ -1005,4 +1006,133 @@ body:has(#engage:not([hidden])) #hud #fire {
   #marker {
     transition: none;
   }
+}
+#playfield {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+#playfield.sideways {
+  inset: 0 auto auto 100%;
+  width: 100dvh;
+  height: 100vw;
+  transform-origin: 0 0;
+  transform: rotate(90deg);
+}
+#playfield.playing,
+#playfield.playing * {
+  touch-action: none;
+  -webkit-touch-callout: none;
+}
+#playfield:not(.playing) #hud {
+  visibility: hidden;
+}
+#playfield #engage small:after {
+  content: none;
+}
+#tally {
+  position: absolute;
+  right: calc(var(--right, 4%) + 58px);
+  top: calc(10px + max(7px, env(safe-area-inset-top)));
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font:
+    800 21px/1.1 ui-monospace,
+    monospace;
+  text-shadow: 0 1px 6px #000;
+}
+#tally strong {
+  color: var(--amber);
+  font-size: 1.16em;
+}
+#routeProgress {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: #0006;
+}
+#routeProgress span {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: var(--amber);
+}
+#hud.sprint #radio {
+  color: #ffd175;
+}
+.sideways #status {
+  top: 56px;
+}
+.sideways .top {
+  display: flex;
+  align-items: center;
+}
+.sideways #radio,
+.sideways #message {
+  max-width: 40%;
+  bottom: 8%;
+}
+.sideways #message {
+  bottom: 20%;
+}
+.sideways #brief h1 {
+  font-size: 12vw;
+}
+.sideways #hand {
+  display: inline-block;
+}
+.sideways #screen {
+  touch-action: pan-x;
+}
+@media (pointer: coarse) {
+  #hud.sprint #goal {
+    max-width: 38%;
+    line-height: 1.05;
+  }
+  #hud.sprint #clock,
+  #hud.sprint #goal {
+    font-size: 15px;
+  }
+  #tally {
+    font-size: 17px;
+  }
+  #playfield #brief input,
+  #playfield #brief select {
+    font-size: 16px;
+  }
+  #hud.sprint [data-action='lever'] {
+    --x: 117px;
+    --y: 8px;
+    height: 48px;
+  }
+}
+#playfield.playing #sound {
+  display: none;
+}
+.sideways #brief {
+  width: min(485px, 82%);
+  padding-bottom: 0;
+}
+.sideways #brief p,
+.sideways #profile,
+.sideways #start,
+.sideways .help {
+  margin: 5px 0;
+}
+.sideways #brief p,
+.sideways #result-extra {
+  font-size: 16px;
+  line-height: 1.15;
+}
+.sideways #brief h1 {
+  font-size: min(10vw, 43px);
+}
+.sideways #screen {
+  padding: 8px 6%;
+}
+.sideways #brief button:not(#start) {
+  min-height: 38px;
 }

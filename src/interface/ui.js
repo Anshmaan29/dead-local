@@ -1,3 +1,4 @@
+import { doorZ, stations } from '../core/escape.js'
 import './style.css'
 import { weapons } from '../core/game.js'
 const el = (id) => document.getElementById(id)
@@ -25,6 +26,10 @@ el('hand').onclick = () => {
   } catch {}
 }
 function tip(s) {
+  if (s.run)
+    return s.phase === 'won'
+      ? 'Chain kills within 3 seconds for up to 8× points.'
+      : 'Kick to clear space. Tap the amber locks to open doors.'
   if (s.phase === 'won') return 'Keep a spare round for the plate.'
   if (s.reason.includes('early') || s.reason.includes('behind'))
     return 'Wait for the yellow vest to cross before closing the gate.'
@@ -99,7 +104,7 @@ export function feedback(name, payload) {
     saved: 'Vest clear  /  +1 shell',
     shield: 'Aim at the legs or use the shotgun',
     kneel: 'Kneeling · Go for the head',
-    shatter: 'Door broken',
+    shatter: 'Steel shattered',
     rage: 'Power down · Watch the roof',
     cut: 'Adrenaline cut',
     frost: 'Frozen · 3 seconds',
@@ -150,12 +155,53 @@ export function renderHUD(s) {
     'cinematic',
     s.phase === 'escape' || s.separation > 0,
   )
+  el('tally').hidden = el('routeProgress').hidden = !s.run
+  el('hud').classList.toggle('sprint', !!s.run)
+  const gap = s.run ? s.player.z - doorZ(s.coach) : 0
+  const cab = s.coach === 2
+  const near = gap <= (cab ? 1.8 : 1.9)
+  if (s.run) {
+    const locks = s.locks.filter((l) => !l.broken).length
+    const reverse = Math.cos(s.lookX) < 0
+    goal = s.jump
+      ? 'Crossing'
+      : reverse
+        ? 'Turn toward the cab'
+        : cab
+          ? near
+            ? 'Pull brake'
+            : 'Reach the brake'
+          : locks
+            ? gap > 9
+              ? 'Push forward'
+              : 'Shoot ' + (locks === 1 ? 'amber lock' : 'both locks')
+            : near
+              ? 'Jump the gap'
+              : 'Run to the gap'
+    if (!reverse && !s.jump && (!near || locks))
+      goal += ' · ' + Math.round(gap) + ' m'
+    if (
+      !reverse &&
+      near &&
+      !locks &&
+      !s.jump &&
+      !matchMedia('(pointer:coarse)').matches
+    )
+      goal += ' · Space'
+    el('tally').firstElementChild.textContent = String(s.points).padStart(
+      5,
+      '0',
+    )
+    el('tally').lastElementChild.textContent = '×' + s.combo
+    el('routeProgress').firstElementChild.style.transform =
+      'scaleX(' + Math.max(0, -s.player.z / 62) + ')'
+  }
   el('goal').textContent = s.opening ? 'Cover the yellow vest' : goal
   const radio = el('radio')
   radio.textContent = s.opening
     ? s.enemies[0]?.hp
-      ? '“Jaldi! Gate pe goli maar!”'
-      : '“Bach gaya! Chhat pe jao!”'
+      ? 'Cover Rafiq'
+      : 'Rafiq is clear'
     : stage && !rescue && s.clock < 4.8
       ? stage.radio
       : ''
@@ -176,6 +222,14 @@ export function renderHUD(s) {
       : s.boss?.windup > 0
         ? 'CHARGE  ·  SHOOT OR BRAKE'
         : ''
+  if (s.run) {
+    el('clock').textContent = secs + 's  /  ' + stations[s.coach]
+    if (s.seal > 0) radio.textContent = 'Door sealed · +18 HP'
+    else if (s.behind && Math.cos(s.lookX) > 0)
+      radio.textContent = '↓ Behind you'
+    else if (s.burst && s.clock % 30 < 1.8 && s.clock > 15)
+      radio.textContent = 'Horde incoming'
+  }
   if (s.boss?.jump > 0)
     el('danger').textContent =
       s.boss.land > 0 ? '← DODGE LEFT' : 'DODGE RIGHT →'
@@ -255,6 +309,18 @@ export function renderHUD(s) {
   action('brake').textContent = s.brake
     ? 'Brake ' + Math.ceil(s.brake)
     : 'Brake'
+  if (s.run) {
+    action('brake').hidden = !matchMedia('(pointer:coarse)').matches
+    action('brake').textContent = '180°'
+    lever.hidden = !!s.jump || !near || (!cab && s.open < 0.92)
+    lever.textContent = cab ? 'Pull brake' : 'Jump'
+    if (!lever.hidden) swap.hidden = true
+    else
+      swap.textContent =
+        s.weapon === 'shotgun'
+          ? 'Carbine'
+          : 'Shells ' + (s.ammo.shotgun + s.reserve)
+  }
   action('duck').hidden = s.chapter !== 2
   action('duck').textContent = s.player.y < 1.26 ? 'Stand' : 'Duck'
 }

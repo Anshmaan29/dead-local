@@ -92,7 +92,6 @@ export function createAudio() {
     if (music.getAttribute('src')) music.play().catch(() => {})
   }
   function stopLoops(reset = false) {
-    if (window.speechSynthesis?.speaking) window.speechSynthesis.cancel()
     clearInterval(timer)
     timer = null
     if (ambience && context) {
@@ -167,15 +166,6 @@ export function createAudio() {
       }, 280)
     }
     switch (name) {
-      case 'cover': {
-        if (!window.speechSynthesis) break
-        const call = new SpeechSynthesisUtterance('जल्दी! गेट पे गोली मार!')
-        call.lang = 'hi-IN'
-        call.rate = 1.18
-        call.pitch = 0.92
-        window.speechSynthesis.speak(call)
-        break
-      }
       case 'pass': {
         const pan = context.createStereoPanner()
         pan.pan.setValueAtTime(0.22, context.currentTime)

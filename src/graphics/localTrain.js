@@ -248,6 +248,7 @@ export function createLocalTrain(root, halo) {
           : s.passing > 0
             ? (3.7 - s.passing) * 44 - 54
             : -210
+    if (s.run) train.position.z += s.player.z
     train.position.y = s.roof ? -0.86 : 2.35
     train.position.x = 3.88
     train.visible = (!!motion && s.passing > 0) || !!s.preview || intro != null

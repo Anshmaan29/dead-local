@@ -105,9 +105,8 @@ export function createView(canvas) {
   ]) {
     const lamp = new T.PointLight(0xffba7c, intensity, 5.1)
     lamp.position.set(x, 2.21, z)
-    const coach = z < -5 ? rear : front
-    coach.add(lamp)
-    lamps.push({ lamp, intensity })
+    scene.add(lamp)
+    lamps.push({ lamp, intensity, z })
   }
 
   const ray = new T.Raycaster()
@@ -127,6 +126,7 @@ export function createView(canvas) {
     collect(rear)
     collect(actors.runner)
     collect(encounters.root)
+    collect(train.express.root)
     ray.setFromCamera(pointer.set(x, y), camera)
     const hit = ray.intersectObjects(candidates, false)[0]
     let head = false
@@ -139,8 +139,8 @@ export function createView(canvas) {
           kind,
           id,
           point: hit.point,
-          head,
-          leg: !!enemy && hit.point.y < 0.58 * (enemy.scale || 1),
+          head: head || hit.head,
+          leg: !!enemy && (hit.leg ?? false),
         }
       }
     }
@@ -156,6 +156,7 @@ export function createView(canvas) {
         ...characters.children,
         ...relays.map((r) => r.node),
         ...encounters.targets,
+        ...train.express.locks,
       ]) {
         if (
           !node.visible ||
@@ -163,11 +164,19 @@ export function createView(canvas) {
           !node.parent.visible
         )
           continue
-        const enemy = last.enemies[node.userData.id]
-        const location = node.position.clone()
+        const location = node.getWorldPosition(new T.Vector3())
+        // Keep sustained centre fire from opening both doors across a coach.
+        // Direct hits still work at any distance, as do deliberate touch taps.
+        if (
+          last.run &&
+          x === 0 &&
+          y === 0 &&
+          node.userData.kind !== 'enemy' &&
+          location.distanceTo(camera.position) > 6
+        )
+          continue
         if (last.phase === 'rescue' && node.userData.kind === 'enemy') continue
-        if (node.userData.kind === 'enemy')
-          location.y += node.scale.y * (enemy?.kind === 'crawler' ? 0.67 : 1.17)
+        node.userData.aimAt?.(location)
         location.project(camera)
         if (location.z > 1 || location.z < 0) continue
         const pixels =
@@ -193,9 +202,7 @@ export function createView(canvas) {
       const e = last.enemies[node.userData.id]
       if (!node.visible || !e?.hp || (runnerOnly && e.kind !== 'runner'))
         continue
-      projected.copy(node.position)
-      projected.y +=
-        node.scale.y * (e.kind === 'crawler' ? 0.65 : e.kneel ? 0.81 : 1.22)
+      node.userData.aimAt(projected)
       projected.project(camera)
       if (projected.z < 0 || projected.z > 1) continue
       const dx = (projected.x - x) * w * 0.5,
@@ -219,8 +226,8 @@ export function createView(canvas) {
     camera.updateProjectionMatrix()
   }
   function resize() {
-    w = innerWidth
-    h = innerHeight
+    w = canvas.clientWidth || innerWidth
+    h = canvas.clientHeight || innerHeight
     camera.aspect = w / h
     updateLens()
     const maxPixels = low ? 430000 : handheld ? 820000 : 1650000
@@ -248,6 +255,7 @@ export function createView(canvas) {
     fast = 0
   const previous = { x: 0, z: 0, sway: 0 }
   function draw(s) {
+    if (w !== canvas.clientWidth || h !== canvas.clientHeight) resize()
     const nextLow = s.quality ? s.quality === 'low' : handheld
     if (nextLow !== low) {
       low = nextLow
@@ -290,10 +298,18 @@ export function createView(canvas) {
           ? 0.47
           : 1
     const sweep = s.passing > 0 ? (3.7 - s.passing) * 44 - 54 : -200
-    passLight.position.set(2.05, outside ? 1.12 : 1.67, sweep)
+    passLight.position.set(
+      2.05,
+      outside ? 1.12 : 1.67,
+      sweep + (s.run ? s.player.z : 0),
+    )
     passLight.intensity = motion && s.passing ? 78 : 0
     encounters.draw(s, clock, reset, motion)
-    front.visible = rear.visible = city.visible = !outside
+    const offset = s.run ? -s.coach * 22 : 0
+    train.express.draw(s, clock, motion)
+    city.visible = !outside
+    city.position.z = offset
+    front.visible = rear.visible = !outside && !s.run
     storm.root.visible = outside
     storm.local(s, clock, motion)
     rim.intensity = outside ? 0.92 : 0.88 * blackout + 0.42
@@ -309,7 +325,9 @@ export function createView(canvas) {
       key.intensity = 0.14 + lightning
     }
     scene.fog.density = outside ? 0.018 : outage ? 0.053 : 0.035
-    for (const { lamp, intensity } of lamps) {
+    for (const { lamp, intensity, z } of lamps) {
+      lamp.visible = !outside
+      lamp.position.z = z + offset + (z < -5 ? rear.position.z : 0)
       lamp.intensity =
         intensity *
         (1 -
@@ -322,7 +340,11 @@ export function createView(canvas) {
         blackout *
         (outage ? 0.3 + 0.7 * Math.pow(Math.cos(clock * 3), 10) : 1)
       lamp.color.setHex(
-        s.chapter === 3 ? 0xff3c16 : s.chapter === 6 ? 0x63cacf : 0xffba7c,
+        s.coach === 2 || s.chapter === 3
+          ? 0xff5526
+          : s.coach === 1 || s.chapter === 6
+            ? 0x63cacf
+            : 0xffba7c,
       )
     }
     bulb.intensity = 0
@@ -342,6 +364,11 @@ export function createView(canvas) {
     )
     if (s.introTime != null) beam.intensity = s.introTime > 9 ? 18 : 3
     if (!outside && !outage) fill.intensity += 0.42
+    if (s.run) {
+      rim.intensity = 1.85 + lightning * 3
+      fill.intensity = 0.74 + lightning * 1.5
+      beam.intensity = 18
+    }
     if (!outside) train.draw(s, clock, motion)
     actors.draw(s, dt, resetActors, motion)
     if (!outside) world.draw(clock, s.separation, motion)
@@ -383,7 +410,11 @@ export function createView(canvas) {
         'YXZ',
       )
       zoom = mix(reset ? 0 : zoom, s.aiming || 0, 1 - Math.exp(-dt * 17))
-      camera.fov = mix(69, 61, smooth(0.5, 1.63, camera.aspect)) - zoom * 16
+      camera.fov =
+        mix(69, 61, smooth(0.5, 1.63, camera.aspect)) -
+        zoom * 16 +
+        (s.run ? 3 : 0) -
+        motion * (s.punch || 0) * 24
       camera.updateProjectionMatrix()
       if (s.introTime != null) openingCamera(camera, s.introTime)
       else if (s.preview) {
@@ -442,6 +473,7 @@ export function createView(canvas) {
     aim,
     tracking: (x, y) => nearby(x, y, true)?.id ?? -1,
     magnet: () => nearby(),
+    ready: actors.ready,
     stats: () => ({
       calls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,

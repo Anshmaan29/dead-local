@@ -1,3 +1,5 @@
+import { landscape, point, fullscreen, touch } from './interface/display.js'
+import { escapeRun } from './core/escape.js'
 import { createController } from './interface/controller.js'
 import { score, campaign, mumbai, nightService } from './core/mission.js'
 import '@fontsource/barlow-condensed/600.css'
@@ -15,17 +17,18 @@ const keys = new Set()
 const pad = { x: 0, z: 0 }
 let game,
   view,
-  mission = campaign,
+  mission = escapeRun,
   mode = 'title',
   last = 0,
   acc = 0
-const touch = matchMedia('(pointer: coarse)')
+const field = $('playfield')
 let assist = touch.matches
 let fireTouch = null,
   moveTouch = null,
   lookTouch = null
 let yaw = 0,
   pitch = 0,
+  assistPitch = 0,
   freeze = 0,
   cut = 0
 const locked = () => document.pointerLockElement === canvas
@@ -94,14 +97,14 @@ try {
 } catch {}
 function clearControls() {
   keys.clear()
-  firing = fireTouch = moveTouch = lookTouch = null
+  firing = fireTouch = moveTouch = lookTouch = adsPointer = null
   $('fire').classList.remove('pressed')
   $('pad').removeAttribute('style')
   $('pad').firstElementChild.style.transform = ''
   $('pad').classList.remove('running')
   $('ads').setAttribute('aria-pressed', 'false')
   if (locked() && mode !== 'play') document.exitPointerLock()
-  pad.x = pad.z = 0
+  pad.x = pad.z = assistPitch = 0
   aiming = duck = false
 }
 function otherModes() {
@@ -113,6 +116,7 @@ function otherModes() {
   $('restart').onclick = () =>
     begin(campaign, mission !== campaign ? checkpoint : null)
   $('quick').hidden = $('night').hidden = false
+  $('rush').hidden = mission === escapeRun
 }
 function pause() {
   if (mode === 'ready') {
@@ -122,14 +126,27 @@ function pause() {
   }
   if (mode !== 'play' || game.state.phase === 'escape') return
   mode = 'pause'
+  field.classList.remove('playing')
   clearControls()
   audio.play('stop')
   $('profile').hidden = false
-  menu('PAUSED', game.state.stage?.brief || 'The train is waiting.', 'Resume')
+  menu(
+    'PAUSED',
+    game.state.run
+      ? 'Shoot the amber locks. Sprint or jump across each gap. Pull the red brake in the cab.'
+      : game.state.stage?.brief || 'The train is waiting.',
+    'Resume',
+  )
   otherModes()
 }
 function act(type, point = aim) {
   if (mode !== 'play') return
+  if (type === 'turn') {
+    // Snap to the opposite aisle direction so two taps recover the route.
+    yaw += Math.PI - Math.atan2(Math.sin(yaw * 2), Math.cos(yaw * 2)) * 0.5
+    pitch = assistPitch = 0
+    return
+  }
   if (type === 'duck') {
     duck = !duck
     return
@@ -157,9 +174,12 @@ function setAim(x, y) {
 }
 function turn(dx, dy, mobile) {
   const sensitivity =
-    (mobile ? 1.48 / Math.min(innerHeight, innerWidth) : 0.00215) *
+    (mobile ? 1.55 / Math.min(innerHeight, innerWidth) : 0.0028) *
     (aiming ? 0.56 : 1)
-  yaw = Math.max(-1.5, Math.min(1.5, yaw - dx * sensitivity))
+  const gain = mobile
+    ? 1 + Math.min(1.45, Math.max(0, Math.abs(dx) - 3) * 0.072)
+    : 1
+  yaw -= dx * sensitivity * gain
   pitch = Math.max(-1.12, Math.min(0.92, pitch - dy * sensitivity))
 }
 function startDrag(e) {
@@ -168,8 +188,7 @@ function startDrag(e) {
   setAim(0, 0)
   return {
     id: e.pointerId,
-    x: e.clientX,
-    y: e.clientY,
+    ...point(e.clientX, e.clientY),
     start: e.timeStamp,
     travel: 0,
   }
@@ -178,11 +197,12 @@ function drag(e) {
   if (mode !== 'play') return
   const finger = fireTouch?.id === e.pointerId ? fireTouch : lookTouch
   if (!finger || finger.id !== e.pointerId) return
-  const dx = e.clientX - finger.x,
-    dy = e.clientY - finger.y
+  const p = point(e.clientX, e.clientY)
+  const dx = p.x - finger.x,
+    dy = p.y - finger.y
   finger.travel += Math.hypot(dx, dy)
-  finger.x = e.clientX
-  finger.y = e.clientY
+  finger.x = p.x
+  finger.y = p.y
   turn(dx, dy, true)
 }
 function mouseAim(e) {
@@ -204,19 +224,21 @@ canvas.onpointerdown = (e) => {
   }
   if (mode !== 'play') return
   if (e.pointerType !== 'mouse') {
+    const p = point(e.clientX, e.clientY)
     const side = document.body.classList.contains('pad-right')
-      ? innerWidth - e.clientX
-      : e.clientX
+      ? canvas.clientWidth - p.x
+      : p.x
     if (
       !game.state.opening &&
-      side < innerWidth * 0.37 &&
-      e.clientY > innerHeight * 0.55 &&
+      side < canvas.clientWidth * 0.37 &&
+      p.y > canvas.clientHeight * 0.54 &&
       !moveTouch
     )
       return startStick(e)
     if (!lookTouch) lookTouch = startDrag(e)
     return
   }
+  if (!locked() && e.button === 0) lockMouse()
   mouseAim(e)
   if (e.button === 2) {
     aiming = true
@@ -242,7 +264,13 @@ addEventListener('mouseup', (e) => {
   if (e.button === 2) aiming = false
 })
 canvas.oncontextmenu = (e) => e.preventDefault()
+let adsPointer = null
 function release(e) {
+  if (e.pointerId === adsPointer) {
+    adsPointer = null
+    aiming = false
+    $('ads').setAttribute('aria-pressed', 'false')
+  }
   if (e.pointerType === 'mouse' && e.type === 'pointercancel') aiming = false
   if (e.pointerId === firing && e.button !== 2) firing = null
   if (e.pointerId === lookTouch?.id) {
@@ -254,8 +282,8 @@ function release(e) {
       !fireTouch
     ) {
       act('fire', {
-        x: (e.clientX / innerWidth) * 2 - 1,
-        y: 1 - (e.clientY / innerHeight) * 2,
+        x: (lookTouch.x / canvas.clientWidth) * 2 - 1,
+        y: 1 - (lookTouch.y / canvas.clientHeight) * 2,
       })
     }
     lookTouch = null
@@ -275,11 +303,11 @@ function release(e) {
 for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'])
   addEventListener(type, release)
 function lockMouse() {
-  if (locked()) return document.exitPointerLock()
+  if (locked() || touch.matches) return
   canvas.requestPointerLock?.()?.catch(() => feedback('unlock'))
 }
 document.addEventListener('pointerlockchange', () => {
-  firing = null
+  if (!locked()) firing = null
   aiming = false
   setAim(0, 0)
   if (!locked() && mode === 'play') pause()
@@ -289,11 +317,36 @@ $('sound').onclick = (e) => {
   e.currentTarget.blur()
 }
 $('pause').onclick = pause
-for (const btn of document.querySelectorAll('[data-action]'))
-  btn.onclick = () => {
-    act(btn.dataset.action)
+// Secondary touches may never generate a click while FIRE is held.
+for (const btn of document.querySelectorAll('.actions [data-action]')) {
+  const perform = () => {
+    act(
+      game.state.run && btn.dataset.action === 'brake'
+        ? 'turn'
+        : btn.dataset.action,
+    )
     btn.blur()
   }
+  btn.onpointerdown = (e) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    perform()
+  }
+  btn.onclick = (e) => {
+    if (!e.detail) perform()
+  }
+}
+$('ads').onpointerdown = (e) => {
+  if (mode !== 'play' || adsPointer !== null) return
+  e.preventDefault()
+  adsPointer = e.pointerId
+  $('ads').setPointerCapture(e.pointerId)
+  aiming = true
+  $('ads').setAttribute('aria-pressed', 'true')
+}
+$('ads').onclick = (e) => {
+  if (e.detail === 0 && !touch.matches) act('focus')
+}
 const fireButton = $('fire')
 fireButton.onpointerdown = (e) => {
   if (mode !== 'play' || fireTouch) return
@@ -309,21 +362,23 @@ function startStick(e) {
   e.preventDefault()
   stick.setPointerCapture(e.pointerId)
   const r = stick.getBoundingClientRect()
-  moveTouch = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  const center = point(r.left + r.width / 2, r.top + r.height / 2)
+  moveTouch = { id: e.pointerId, ...point(e.clientX, e.clientY) }
   stick.style.transform =
     'translate(' +
-    (e.clientX - r.left - r.width / 2) +
+    (moveTouch.x - center.x) +
     'px,' +
-    (e.clientY - r.top - r.height / 2) +
+    (moveTouch.y - center.y) +
     'px)'
 }
 stick.onpointerdown = startStick
 stick.onpointermove = (e) => {
   if (moveTouch?.id !== e.pointerId) return
-  const x = e.clientX - moveTouch.x,
-    z = e.clientY - moveTouch.y
+  const p = point(e.clientX, e.clientY)
+  const x = p.x - moveTouch.x,
+    z = p.y - moveTouch.y
   const distance = Math.hypot(x, z)
-  const power = Math.min(1, Math.max(0, (distance - 5) / 34))
+  const power = Math.min(1, Math.max(0, (distance - 3) / 32))
   pad.x = (x * power) / (distance || 1)
   pad.z = (z * power) / (distance || 1)
   stick.firstElementChild.style.transform =
@@ -337,7 +392,6 @@ addEventListener('keydown', (e) => {
     return
   }
   if (mode !== 'play' || e.repeat) return
-  if (e.code === 'KeyM') return lockMouse()
   keys.add(e.code)
   if (e.code === 'Escape') pause()
   const cmd = {
@@ -367,10 +421,11 @@ document.addEventListener('visibilitychange', () => {
 function event(name, data) {
   controller.shake(name, data)
   feedback(name, data)
-  audio.play(name, data)
+  audio.play(name === 'sealed' ? 'slam' : name, data)
   if (name === 'critical' || (name === 'shot' && data === 'shotgun'))
     freeze = 0.035
   if (name === 'cut' && !reduced.matches) cut = 0.35
+  if (name === 'critical') game.state.punch = 0.118
   if (name === 'stage' || name === 'rescue') {
     clearControls()
     yaw = pitch = 0
@@ -380,21 +435,27 @@ function event(name, data) {
 function engage() {
   if (mode !== 'ready') return
   game.state.idle = 0
+  capture()
   audio.unlock()
-  audio.play('stage', 0)
-  audio.play('cover')
-  audio.play('snarl', 0.2)
+  audio.play('stage', 1)
+  audio.play('alarm')
   $('engage').hidden = true
   mode = 'play'
-  act('fire')
+  field.classList.add('playing')
   last = performance.now()
   acc = 0
+}
+function capture() {
+  if (touch.matches) fullscreen()
+  else lockMouse()
 }
 function enter() {
   applyProfile()
   clearControls()
   setAim(0, 0)
   document.activeElement?.blur()
+  field.classList.add('playing')
+  $('rush').hidden = true
   $('supply').hidden = true
   $('restart').hidden = true
   $('quick').hidden = true
@@ -407,7 +468,10 @@ function enter() {
   mode = 'play'
 }
 function begin(selected, saved, ready = false) {
-  if (!ready) audio.unlock()
+  if (!ready) {
+    capture()
+    audio.unlock()
+  }
   mission = selected
   game?.dispose()
   yaw = pitch = cut = freeze = 0
@@ -419,13 +483,19 @@ function begin(selected, saved, ready = false) {
   }
   enter()
   if (ready) {
+    field.classList.remove('playing')
+    $('controlHint').textContent = touch.matches
+      ? 'Tap to start'
+      : 'Click to start'
     mode = 'ready'
     $('engage').hidden = false
     $('engage').focus({ preventScroll: true })
-  } else if (opening) audio.play('stage', 0)
+  } else if (opening || game.state.run)
+    audio.play('stage', game.state.run ? 1 : 0)
 }
 $('engage').onclick = engage
 function options(s) {
+  field.classList.remove('playing')
   mode = 'supply'
   clearControls()
   $('hud').hidden = true
@@ -456,6 +526,7 @@ function options(s) {
     )
     b.onclick = () => {
       if (mode !== 'supply') return
+      capture()
       game.action('choose', perk.id)
       if (!mission.endless) {
         checkpoint = s.checkpoint
@@ -467,12 +538,13 @@ function options(s) {
   }
 }
 function finish(s) {
+  field.classList.remove('playing')
   mode = 'result'
   clearControls()
   audio.play('stop')
   const won = s.phase === 'won'
   let result = s.reason
-  if (won || mission.endless) {
+  if (won || mission.endless || s.run) {
     const points = score(s)
     let best = points
     try {
@@ -480,11 +552,16 @@ function finish(s) {
       localStorage.setItem(s.mission.id, String(best))
     } catch {}
     result =
-      (mission.endless ? 'Night service · ' + s.stop + ' stops' : 'Rescued') +
+      (s.run
+        ? won
+          ? 'Train stopped'
+          : s.reason
+        : mission.endless
+          ? 'Night service · ' + s.stop + ' stops'
+          : 'Rescued') +
       ' · ' +
       points +
-      ' points · Best ' +
-      best
+      ' points'
     if (s.mission === campaign) {
       save(null)
       checkpoint = null
@@ -492,12 +569,13 @@ function finish(s) {
   }
   $('profile').hidden = true
   menu(
-    won ? 'COACH\nCLEAR' : 'TRAIN\nLOST',
+    won ? (s.run ? 'TRAIN\nSAVED' : 'COACH\nCLEAR') : 'TRAIN\nLOST',
     result +
       '\n' +
       s.kills +
       ' stopped · ' +
-      Math.floor(s.elapsed) +
+      (s.run ? 'Best combo ×' + s.bestCombo + ' · ' : '') +
+      Math.floor(s.run ? 90 - s.time : s.elapsed) +
       's elapsed',
     won
       ? 'Play again'
@@ -536,7 +614,12 @@ function gamepadInput(now) {
   else {
     const speed =
       Math.min(0.05, Math.max(0, (now - last) / 1000)) * (down[6] ? 0.95 : 2.1)
-    if (axes[2] || axes[3]) {
+    if (game.state.run && (axes[2] || axes[3])) {
+      assist = true
+      setAim(0, 0)
+      yaw -= axes[2] * speed * 1.7
+      pitch = Math.max(-1.12, Math.min(0.92, pitch - axes[3] * speed))
+    } else if (axes[2] || axes[3]) {
       assist = true
       const bound = (v) => Math.min(0.98, Math.max(-0.98, v))
       setAim(
@@ -573,29 +656,44 @@ function loop(now) {
     return
   }
   if (mode !== 'play') return
-  let dt = Math.min(0.15, Math.max(0, (now - last) / 1000))
+  const realDt = Math.max(0, (now - last) / 1000)
+  let dt = Math.min(0.15, realDt)
   const held = Math.min(freeze, dt)
   freeze -= held
   dt -= held
   const slowed = Math.min(cut, dt)
   cut -= slowed
   s.cut = cut
-  acc += dt - slowed * 0.65
+  const simulated = dt - slowed * 0.65
+  if (s.run) s.time = Math.max(0, s.time - (realDt - simulated))
+  acc += simulated
   const tracking = s.enemies.some((e) => e.hp && e.kind === 'runner')
     ? view.tracking(aim.x, aim.y)
     : -1
   if (assist && (fireTouch || lookTouch) && !s.opening && !aiming) {
     const correction = view.magnet()
-    if (correction) turn(correction.x * dt * 4, correction.y * dt * 4, true)
-  }
+    if (correction) {
+      turn(correction.x * dt * 4, 0, true)
+      // Track a moving chest without changing the player's chosen horizon.
+      assistPitch = Math.max(
+        -0.15,
+        Math.min(
+          0.15,
+          assistPitch - (correction.y * dt * 5) / canvas.clientHeight,
+        ),
+      )
+    } else assistPitch *= Math.exp(-dt * 10)
+  } else assistPitch *= Math.exp(-dt * 14)
   last = now
   while (acc >= step) {
     s.aimX = aim.x
     s.aimY = aim.y
     s.aiming += ((aiming || input.down[6] ? 1 : 0) - s.aiming) * 0.19
     const fps = locked() || assist
-    s.lookX += ((fps ? yaw : -aim.x * 0.084) - s.lookX) * (fps ? 0.64 : 0.08)
-    s.lookY += ((fps ? pitch : aim.y * 0.067) - s.lookY) * (fps ? 0.64 : 0.08)
+    s.lookX += ((fps ? yaw : -aim.x * 0.084) - s.lookX) * (fps ? 0.8 : 0.08)
+    s.lookY +=
+      ((fps ? pitch + assistPitch : aim.y * 0.067) - s.lookY) *
+      (fps ? 0.64 : 0.08)
     if (
       assist &&
       !s.reload &&
@@ -631,7 +729,9 @@ function loop(now) {
 }
 async function boot() {
   await initPhysics()
+  landscape()
   view = createView(canvas)
+  await view.ready
   game = createGame(() => {}, campaign)
   applyProfile()
   game.state.enemies = []
@@ -648,12 +748,15 @@ async function boot() {
   $('restart').onclick = () => begin(campaign)
   $('start').onclick = () => {
     if (mode === 'pause') {
+      capture()
       audio.unlock()
+      if (game.state.run) audio.play('stage', 1)
       if (game.state.stage) audio.play('stage', game.state.chapter)
       enter()
     } else begin(mission, mission === campaign ? checkpoint : null)
   }
-  if (!checkpoint?.chapter) begin(campaign, null, true)
+  $('rush').onclick = () => begin(escapeRun)
+  begin(escapeRun, null, true)
   requestAnimationFrame(loop)
 }
 boot().catch((error) => {

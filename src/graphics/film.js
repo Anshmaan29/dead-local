@@ -199,7 +199,12 @@ export function createFilm(renderer, scene, key, handheld) {
     scene.environment = outside && exterior ? exterior : indoor
     key.position.set(outside ? -4 : -1.5, 7, outside ? -11 : -2)
 
+    const offset = s.run ? -22 * s.coach : 0
+    key.position.z += offset
+    key.target.position.z = -6 + offset
+    shadows.position.z = -7 + offset
     if (mirror) {
+      mirror.position.z = -10 + offset
       mirror.visible = !s.separation && high && camera.position.y > 0
       mirror.material.uniforms.tick.value = clock * motion
       mirror.material.uniforms.strength.value = outside ? 0.32 : 0.13

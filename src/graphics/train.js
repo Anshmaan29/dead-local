@@ -1,3 +1,4 @@
+import { createExpress } from './express.js'
 import * as T from 'three'
 import { gateZ, plate } from '../core/game.js'
 import {
@@ -501,6 +502,7 @@ export function createTrain(front, rear, contact) {
     return batch(fixed)
   }
 
+  const express = createExpress(front.parent, carriage, m, destination)
   carriage(front, gateZ, 3.5)
   carriage(rear, -16, gateZ)
   const ends = group(rear)
@@ -752,13 +754,20 @@ export function createTrain(front, rear, contact) {
   batch(bag)
 
   return {
+    express,
     draw(s, clock, motion) {
       updateSign(s.profile)
       bogies.visible = s.separation > 0
       glass.map.offset.y = motion * ((clock * 0.043) % 1)
       const outage = s.chapter === 1 && s.signal < 3
       lamp.color
-        .setHex(s.chapter === 6 ? 0x81cfff : 0xffd39a)
+        .setHex(
+          s.coach === 2
+            ? 0xff7341
+            : s.chapter === 6 || s.coach === 1
+              ? 0x81cfff
+              : 0xffd39a,
+        )
         .multiplyScalar(
           (outage
             ? 0.018 + motion * (s.lightning || 0) * 6

@@ -2,15 +2,18 @@
 
 | Asset | Source and rights | Processing |
 | --- | --- | --- |
-| `public/models/commuter-head.glb` | MakeHuman Team base geometry. Data Collection AB, Joel Palmius, and Jonas Hauquier. [Source mesh at a8bc2d5](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj) and [CC0 1.0 declaration](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.md). CC0 allows modification, redistribution and commercial use. | Head-only indexed mesh, vertex clustering, area-weighted normals and locally authored vertex colors. Shared across the cast. A local fallback provides faces and hit detection while the 152,228-byte GLB loads and if it fails. |
-| Costumes, rigs, eyes, hair, motion, player hands and fictional weapons | Original project art authored for DEAD LOCAL. | Weighted meshes for clothing, distance-driven foot placement, reused materials and state-driven animation. |
+| `public/models/commuter-head.glb` | MakeHuman Team base geometry. Data Collection AB, Joel Palmius, and Jonas Hauquier. [Source mesh at a8bc2d5](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/3dobjs/base.obj) and [CC0 1.0 declaration](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/LICENSE.md). CC0 allows modification, redistribution and commercial use. | Head-only indexed mesh, vertex clustering, area-weighted normals and locally authored vertex colors. Legacy head asset. The live cast now uses the full-body rig below. |
+| `public/models/commuter.glb` | Same pinned CC0 MakeHuman mesh, including clothing helpers, eyes and teeth. [Default rig](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/rigs/default.mhskel) and [weights](https://github.com/makehumancommunity/makehuman/blob/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data/rigs/default_weights.mhw), CC0, Data Collection AB, Joel Palmius and Jonas Hauquier. | Reduced to 18 joints with remapped weights, custom clothing and face colors, eight locally authored animation clips and Draco compression. |
+| Costume styling, hair, motion, player hands and fictional weapons | Original project art authored for DEAD LOCAL. | Weighted meshes for clothing, distance-driven foot placement, reused materials and state-driven animation. |
 | Carriages, luggage, fittings, track, skyline, signs, wet materials and rain | Original project art authored for DEAD LOCAL. The two project concept images supplied the art direction. [Dadar spelling reference](https://www.dsource.in/sites/default/files/case-study/designing-signage-system-mumbai-suburban-railway/introduction/file/Designing-a-Signage-System-for-Mumbai-Suburban-Railway_Report.pdf#page=7) and [Central Railway route reference](https://rb.indianrailways.gov.in/uploads/directorate/civil_engg/pdf/2022/CR%20CSTM%20Mumbai%20Divn%20Map%202022.pdf#page=1). | Locally drawn Marathi and English sign textures. Batched coach and track meshes, instanced handholds, analytic wet-floor reflections, and contact decals. The skyline is a fictional composite. |
 | `public/harbour.jpg` | Original ImageGen artwork for this project. | Distant sky and water backdrop, sampled for the wet roof reflections. The train and moving bridge use real-time geometry. |
 | Browser visual benchmarks | [Last Light](https://yclen.github.io/last-light/), [Longwave](https://ghostgmyt.github.io/longwave/), and [Standing Rain](https://rezait00.github.io/agent-demos/prompts/standing-rain/generations/opus-5.6-claude-code-team/standing-rain.html). | Last Light and Standing Rain informed lighting, weather and composition. Longwave reached its startup screen in the test browser. The shipped scene uses independent assets. |
 
-The MakeHuman asset can be rebuilt with Python 3 from the pinned CC0 base mesh:
+Rebuild the full rig with the three MakeHuman files linked above. The last command rebuilds the legacy head.
 
 ```sh
+npm ci --prefix tools/arsenal
+node tools/arsenal/commuter.mjs base.obj default.mhskel default_weights.mhw
 python3 src/graphics/build-head.py /path/to/base.obj public/models/commuter-head.glb
 ```
 

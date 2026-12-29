@@ -9,6 +9,7 @@ export const mumbai = {
   rescue: { count: 8, rounds: 3, ringSeconds: 5.5, gateSeconds: 1.2 },
 }
 export function score(s) {
+  if (s.run) return s.points
   if (s.mission.endless) return s.kills * 50 + s.stop * 500
   if (s.phase !== 'won') return 0
   if (s.mission.route)

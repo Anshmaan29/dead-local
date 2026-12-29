@@ -39,12 +39,15 @@
     import { createView } from '../src/graphics/view.js'
     import { initPhysics, createGame, step } from '../src/core/game.js'
     import { campaign } from '../src/core/mission.js'
+    import { escapeRun } from '../src/core/escape.js'
     const qs = new URLSearchParams(location.search)
     if (!qs.has('scene')) {
       const info = document.createElement('output')
       const frame = document.createElement('iframe')
       const queue = qs.has('all')
         ? [
+            'desktop&escape',
+            'phone&low&landscape&escape',
             'desktop',
             'desktop&coach',
             'phone&low&landscape',
@@ -73,7 +76,13 @@
         )
           return
         const message =
-          (scene.includes('coach') ? 'Coach' : 'Roof') + ' · ' + e.data
+          (scene.includes('escape')
+            ? 'Escape'
+            : scene.includes('coach')
+              ? 'Coach'
+              : 'Roof') +
+          ' · ' +
+          e.data
         info.textContent = [...results, message].join('\n')
         if (e.data.includes(' FPS')) {
           results.push(message)
@@ -89,11 +98,16 @@
       const view = createView(
         document.body.appendChild(document.createElement('canvas')),
       )
-      const run = createGame(() => {}, campaign, {
-        chapter: qs.has('coach') ? 6 : 0,
-        mods: [],
-        seed: 0.16,
-      })
+      await view.ready
+      const run = createGame(
+        () => {},
+        qs.has('escape') ? escapeRun : campaign,
+        {
+          chapter: qs.has('coach') ? 6 : 0,
+          mods: [],
+          seed: 0.16,
+        },
+      )
       const s = run.state
       s.quality = qs.has('low') ? 'low' : 'high'
       const report = (line) =>
@@ -113,13 +127,34 @@
         const span = t - start
         acc += Math.min(0.15, (t - last) / 1000)
         while (acc >= step) {
-          const e = s.enemies.find((e) => e.hp && e.z > -4)
+          const e = s.enemies.find(
+            (e) => e.hp && !e.delay && e.z > s.player.z - 6,
+          )
           if (e && !s.reload && !s.cooldown) {
             // Exercise the real raycast cost and keep identical scripted hits across resolutions.
             const hit = view.aim(0, 0)
-            run.action('fire', { kind: 'enemy', id: e.id, point: hit.point })
+            run.action('fire', {
+              kind: 'enemy',
+              id: e.id,
+              point: hit.point,
+              leg: !!s.run,
+              head: s.run && !e.shield,
+            })
           }
-          run.update({ x: 0.28 * Math.sin(s.elapsed * 2) })
+          if (s.run && !s.reload && !s.cooldown) {
+            const id = s.locks.findIndex((l) => !l.broken)
+            if (id !== -1)
+              run.action('fire', {
+                kind: 'lock',
+                id,
+                point: view.aim(0, 0).point,
+              })
+          }
+          run.update({
+            x: 0.28 * Math.sin(s.elapsed * 2),
+            z: s.run ? -0.93 : 0,
+          })
+          if (s.run && s.coach < 2) run.action('lever')
           acc -= step
         }
         view.draw(s)
@@ -129,7 +164,7 @@
             console.warn(
               'Long frame',
               innerWidth,
-              s.stage.name,
+              s.stage?.name || 'Escape',
               Math.round(t - last),
               'ms at',
               s.clock.toFixed(2),

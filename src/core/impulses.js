@@ -5,10 +5,11 @@ import R from '@dimforge/rapier3d-compat'
 export function createImpulses(world, s) {
   const bodies = new Map()
   const fixtures = []
-  let roof
+  let roof, coach
   function resetTrack() {
     for (const c of fixtures) world.removeCollider(c, true)
     fixtures.length = 0
+    coach = s.coach
     roof = !!s.roof
     for (const side of [-1, 1]) {
       if (roof) {
@@ -28,7 +29,7 @@ export function createImpulses(world, s) {
           R.ColliderDesc.cuboid(0.33, 0.34, 10).setTranslation(
             side * 1.46,
             0.34,
-            -7,
+            -7 - (coach || 0) * 22,
           ),
         ),
       )
@@ -40,7 +41,7 @@ export function createImpulses(world, s) {
             R.ColliderDesc.cylinder(1.35, 0.04).setTranslation(
               side * 1.1,
               1.35,
-              z,
+              z - (coach || 0) * 22,
             ),
           ),
         )
@@ -77,8 +78,13 @@ export function createImpulses(world, s) {
     }
     const dir = side ?? (e.x - s.player.x || e.side || 1)
     const kick = Math.sign(dir)
+    const eject = s.run && !e.hp && e.critical
     body.applyImpulse(
-      { x: kick * force * 0.32, y: force * 0.32, z: -force },
+      {
+        x: kick * force * (eject ? 0.85 : 0.32),
+        y: force * (eject ? 0.62 : 0.32),
+        z: s.run && e.z > s.player.z ? force : -force,
+      },
       true,
     )
     body.applyTorqueImpulse({ x: -0.42, y: dir * 0.13, z: -kick * 0.24 }, true)
@@ -86,7 +92,7 @@ export function createImpulses(world, s) {
     e.stagger = Math.max(e.stagger, e.flight)
   }
   function tick(dt) {
-    if (roof !== !!s.roof) resetTrack()
+    if (roof !== !!s.roof || coach !== s.coach) resetTrack()
     for (const [e, body] of bodies) {
       if (!s.enemies.includes(e) || e.fall === 1 || (!e.hp && !e.flight)) {
         world.removeRigidBody(body)
@@ -103,7 +109,7 @@ export function createImpulses(world, s) {
       if (!body.isDynamic()) continue
       const pos = body.translation()
       e.x = pos.x
-      e.z = Math.min(s.player.z - 0.85, pos.z)
+      e.z = s.run ? pos.z : Math.min(s.player.z - 0.85, pos.z)
       e.pose = { y: pos.y, q: body.rotation() }
       e.flight = Math.max(0, e.flight - dt)
       if (e.hp && !e.flight) {
